@@ -36,23 +36,28 @@ const licences = (): Plugin => ({
   },
 });
 
+const pwa = createPwaOptions({
+  name: en.app_name,
+  shortName: en.app_name,
+  description: en.app_description,
+  themeColor: THEME_COLOR,
+  icons: [{ src: 'favicon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
+  networkOnly: SW_NETWORK_ONLY,
+});
+
 export default createWebConfig({
   proxy: ['/api'],
   i18n: true,
   plugins: [licences()],
   pwa: {
-    ...createPwaOptions({
-      name: en.app_name,
-      shortName: en.app_name,
-      description: en.app_description,
-      themeColor: THEME_COLOR,
-      icons: [{ src: 'favicon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
-      networkOnly: SW_NETWORK_ONLY,
-    }),
+    ...pwa,
     // el navigateFallback del preset apunta a 200.html, que adapter-static escribe fuera de lo que precachea el
     // plugin: sin esto el sw falla al instalarse (non-precached-url). spa lo añade con la revisión de version.json
     kit: { adapterFallback: SPA_FALLBACK, spa: true },
     // el registro lo hace el layout raíz (kit no pasa su html por el plugin)
     injectRegister: false,
+    // con injectRegister false, el plugin ignora el autoUpdate del preset: sin esto cada versión espera a que se cierren
+    // todas las pestañas, y la vieja recarga en bucle una ruta que solo existe en la nueva
+    workbox: { ...pwa.workbox, skipWaiting: true, clientsClaim: true },
   },
 });
