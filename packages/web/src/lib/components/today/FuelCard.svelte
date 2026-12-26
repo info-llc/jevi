@@ -5,7 +5,7 @@
   import FuelSummary from '$lib/components/FuelSummary.svelte';
   import { m } from '$lib/paraglide/messages';
   import { STATUS_LABELS } from '$lib/nutrition';
-  import { addFoodHref, REVIEWS_PATH } from '$lib/paths';
+  import { addFoodHref, SETUP_PATH } from '$lib/paths';
   import type { FuelTargets } from '$lib/today';
 
   let { day, targets, readonly }: { day: DayLogResponse; targets: FuelTargets | null; readonly: boolean } = $props();
@@ -21,7 +21,7 @@
   {#if !readonly}
     <div class="actions">
       <a class="button" href={addFoodHref(day.date)}><Plus size={20} aria-hidden="true" />{m.today_log_food()}</a>
-      {#if !targets}<a class="button secondary" href={REVIEWS_PATH}>{m.today_set_goal()}</a>{/if}
+      {#if !targets}<a class="button secondary" href={SETUP_PATH}>{m.setup_finish()}</a>{/if}
     </div>
   {/if}
 </section>

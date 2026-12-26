@@ -5,17 +5,19 @@
   import { invalidate } from '$app/navigation';
   import type { MacroTargets, UserTargets } from '@jevi/contracts';
   import { m } from '$lib/paraglide/messages';
-  import { grams, kcal, parseAmount } from '$lib/nutrition';
+  import { grams, integer, parseAmount } from '$lib/nutrition';
   import { METRICS_DEPENDENCY, metricsApi, TARGET_ISSUE_LABELS, targetIssues } from '$lib/metrics';
 
   let { targets, computed, readonly }: { targets: UserTargets | null; computed: MacroTargets | null; readonly: boolean } = $props();
 
   const SOURCE_LABELS = { manual: m.targets_source_manual, ai: m.targets_source_ai } as const;
 
+  const current = $derived(targets ?? computed);
   let editing = $state(false);
   let draftKcal = $derived(String(Math.round(targets?.kcal ?? computed?.kcal ?? 0)));
   let draftProtein = $derived(String(Math.round(targets?.proteinG ?? computed?.proteinG ?? 0)));
-  let draftFat = $derived(String(Math.round(targets?.fatG ?? computed?.fatG ?? 0)));
+  // la calculada suele ser la mínima y llega redondeada: el gramo siguiente, o no se podría guardar tal cual
+  let draftFat = $derived(String(targets ? Math.round(targets.fatG) : Math.floor(computed?.fatG ?? 0) + 1));
   let busy = $state(false);
   let errors = $state<string[]>([]);
 
@@ -47,38 +49,44 @@
 </script>
 
 <section class="card">
-  <h2>{m.targets_title()}</h2>
-  {#if targets}
-    <p><strong class="big">{kcal(targets.kcal)}</strong> <span class="badge neutral">{SOURCE_LABELS[targets.source]()}</span></p>
-    <dl class="macros">
-      <div><dt class="muted">{m.macro_protein()}</dt><dd>{grams(targets.proteinG)}</dd></div>
-      <div><dt class="muted">{m.macro_carbs()}</dt><dd>{grams(targets.carbsG)}</dd></div>
-      <div><dt class="muted">{m.macro_fat()}</dt><dd>{grams(targets.fatG)}</dd></div>
-    </dl>
-  {:else}
-    <p class="muted small">{m.targets_none()}</p>
-  {/if}
-  {#if !readonly}
-    {#if editing}
-      <form onsubmit={save}>
-        <label><span>{m.targets_kcal()}</span><input type="text" inputmode="numeric" bind:value={draftKcal} /></label>
-        <label><span>{m.targets_protein()}</span><input type="text" inputmode="decimal" bind:value={draftProtein} /></label>
-        <label><span>{m.targets_fat()}</span><input type="text" inputmode="decimal" bind:value={draftFat} /></label>
+  <div class="card-head">
+    <h2>{m.targets_title()}</h2>
+    <span class="badge neutral">{targets ? SOURCE_LABELS[targets.source]() : m.targets_source_computed()}</span>
+  </div>
+  {#if editing}
+    <form onsubmit={save}>
+      <label><span>{m.targets_kcal()}</span><input type="text" inputmode="numeric" bind:value={draftKcal} /></label>
+      <label><span>{m.targets_protein()}</span><input type="text" inputmode="decimal" bind:value={draftProtein} /></label>
+      <label><span>{m.targets_fat()}</span><input type="text" inputmode="decimal" bind:value={draftFat} /></label>
+      <div class="row">
         <button class="button" type="submit" disabled={busy}>{m.action_save()}</button>
-      </form>
+        <button type="button" class="button secondary" onclick={() => (editing = false)}>{m.action_cancel()}</button>
+      </div>
+    </form>
+  {:else if current}
+    <p><strong class="num big">{integer(current.kcal)}</strong> <span class="muted">kcal</span></p>
+    <dl>
+      <div><dt class="muted small">{m.macro_protein()}</dt><dd class="num">{grams(Math.round(current.proteinG))}</dd></div>
+      <div><dt class="muted small">{m.macro_carbs()}</dt><dd class="num">{grams(Math.round(current.carbsG))}</dd></div>
+      <div><dt class="muted small">{m.macro_fat()}</dt><dd class="num">{grams(Math.round(current.fatG))}</dd></div>
+    </dl>
+    {#if !readonly}
+      <div class="row">
+        <button type="button" class="button secondary" onclick={() => (editing = true)}>{targets ? m.reviews_change() : m.targets_edit()}</button>
+        {#if targets}<button type="button" class="button secondary" disabled={busy} onclick={() => run('reinicio', () => metricsApi.resetTargets())}>{m.targets_reset()}</button>{/if}
+      </div>
     {/if}
-    <div class="row">
-      {#if !editing}<button type="button" class="button secondary" onclick={() => (editing = true)}>{m.targets_edit()}</button>{/if}
-      {#if targets}<button type="button" class="button secondary" disabled={busy} onclick={() => run('reinicio', () => metricsApi.resetTargets())}>{m.targets_reset()}</button>{/if}
-    </div>
+  {:else}
+    <p class="muted">{m.setup_no_targets()}</p>
   {/if}
   {#each errors as error (error)}<p class="error" role="alert">{error}</p>{/each}
 </section>
 
 <style>
-  form {
+  form,
+  dl {
     display: grid;
-    grid-template-columns: repeat(3, 1fr) auto;
+    grid-template-columns: repeat(3, 1fr);
     align-items: end;
     gap: var(--sp-3);
   }
@@ -87,25 +95,13 @@
     gap: var(--sp-1);
     font-size: 0.9rem;
   }
+  dd {
+    font-size: 1.5rem;
+  }
   .row {
     display: flex;
     flex-wrap: wrap;
+    grid-column: 1 / -1;
     gap: var(--sp-2);
-  }
-  .big {
-    font-size: 1.6rem;
-  }
-  .small {
-    font-size: 0.85rem;
-  }
-  .macros {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: var(--sp-2);
-  }
-  @media (max-width: 520px) {
-    form {
-      grid-template-columns: 1fr 1fr;
-    }
   }
 </style>

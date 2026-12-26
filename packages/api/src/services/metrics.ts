@@ -25,6 +25,7 @@ import {
   type TargetsSource,
   type UserTargets,
   type WeekBundle,
+  type WeekTrend,
   type WeightSource,
   type WorkoutBundle,
 } from '@jevi/contracts';
@@ -34,6 +35,8 @@ import {
   checkTargets,
   exerciseHistory,
   exerciseList,
+  trendsFrom,
+  weekTrends,
   type DayInput,
   type ExerciseInput,
   type History,
@@ -167,6 +170,13 @@ export function weekBundle(userId: number, timezone: string, weekStart: string, 
   const weekEnd = addDays(weekStart, WEEK_LAST_DAY);
   const history = loadHistory(userId, timezone, addDays(weekStart, -METRICS_HISTORY_DAYS), today < weekEnd ? today : weekEnd, { hevy, workoutsFrom: HISTORY_START });
   return buildWeekBundle(history, { asOf: today, goal }, weekStart);
+}
+
+/** las últimas semanas hasta la de `weekStart`, para las gráficas de revisiones */
+export function trends(userId: number, timezone: string, weekStart: string, today: string): WeekTrend[] {
+  const weekEnd = addDays(weekStart, WEEK_LAST_DAY);
+  const history = loadHistory(userId, timezone, addDays(weekStart, -METRICS_HISTORY_DAYS), today < weekEnd ? today : weekEnd, { workoutsFrom: trendsFrom(weekStart) });
+  return weekTrends(history, today, weekStart);
 }
 
 /** el entreno `workoutId` visto hoy, con el historial que pide el motor; null si no existe */

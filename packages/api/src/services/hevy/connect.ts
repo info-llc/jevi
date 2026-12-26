@@ -39,10 +39,12 @@ const CONNECT_SYNC_KEY = 'connect';
 const STATE_BYTES = 32;
 const MS_PER_S = 1000;
 
-// intento de conexión: la sesión que lo abrió (sha256 de su token) y si el titular confirmó mover la cuenta
+// intento de conexión: la sesión que lo abrió (sha256 de su token), si el titular confirmó mover la cuenta y si empezó en
+// la configuración inicial (adonde vuelve)
 export interface PendingHevyConnect {
   sid: string;
   relink: boolean;
+  setup: boolean;
   expiresAt: number;
 }
 
@@ -54,7 +56,7 @@ const stateKey = (state: string) => createHash('sha256').update(state).digest('h
 
 /** abre un intento: el state (para la cookie) y la url de autorización (sin scope: van fijados en la app); null sin
  * hevy configurado */
-export function startHevyConnect(sid: string, relink: boolean): { state: string; url: string } | null {
+export function startHevyConnect(sid: string, { relink, setup }: Pick<PendingHevyConnect, 'relink' | 'setup'>): { state: string; url: string } | null {
   const cfg = config.hevy;
   if (!cfg || !hevyAvailable()) return null;
   const now = Date.now();
@@ -63,7 +65,7 @@ export function startHevyConnect(sid: string, relink: boolean): { state: string;
     pendingConnects.delete(key);
   }
   const state = randomBytes(STATE_BYTES).toString('base64url');
-  pendingConnects.set(stateKey(state), { sid, relink, expiresAt: now + HEVY_STATE_TTL_S * MS_PER_S });
+  pendingConnects.set(stateKey(state), { sid, relink, setup, expiresAt: now + HEVY_STATE_TTL_S * MS_PER_S });
   return { state, url: `${HEVY_AUTHORIZE_URL}?${new URLSearchParams({ client_id: cfg.clientId, redirect_uri: cfg.redirectUri, state })}` };
 }
 

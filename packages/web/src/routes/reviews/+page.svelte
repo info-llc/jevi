@@ -1,19 +1,20 @@
 <script lang="ts">
-  // /reviews: la revisión semanal calculada en código: objetivo, peso y su ritmo, gasto (kalman) con su banda y estado,
-  // ingesta, objetivos de esta semana y de la siguiente con los propios, las anclas, la revisión con el agente del
-  // titular (opcional), el resumen de entreno y el perfil corporal del prior, con el aviso de bienestar tras los
-  // objetivos; sin el consentimiento de salud, el que lo pide
-  import { TARGETS_LIMITS, type MacroTargets } from '@jevi/contracts';
+  // /reviews: cómo va la semana frente a las anteriores: peso, energía ingerida y gastada, proteína y entreno, cada uno
+  // con sus doce semanas; las puntuaciones, la revisión con el agente del titular (opcional), los objetivos en vigor
+  // (se cambian en ajustes) y el aviso de bienestar; sin el consentimiento de salud, el que lo pide
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import { TARGETS_LIMITS, type WeekTrend } from '@jevi/contracts';
+  import { getLocale } from '$lib/i18n';
   import { m } from '$lib/paraglide/messages';
-  import { TRAINING_PATH } from '$lib/paths';
-  import { decimal, grams, kcal } from '$lib/nutrition';
-  import { ANCHOR_LABELS, goalOf, PAUSE_LABELS, signed, TDEE_LABELS, WEEK_PARAM } from '$lib/metrics';
+  import { GOALS_PATH, TRAINING_PATH } from '$lib/paths';
+  import { decimal, grams, integer, kcal } from '$lib/nutrition';
+  import { ANCHOR_LABELS, GOAL_LABELS, PAUSE_LABELS, rateLabel, signed, TDEE_LABELS, WEEK_PARAM } from '$lib/metrics';
   import { LOW_INTAKE_DAYS } from '$lib/constants';
+  import { fuelTargets } from '$lib/today';
+  import TrendLine from '$lib/components/charts/TrendLine.svelte';
+  import WeekBars from '$lib/components/charts/WeekBars.svelte';
   import HealthConsent from '$lib/components/HealthConsent.svelte';
   import WeekNav from '$lib/components/metrics/WeekNav.svelte';
-  import GoalForm from '$lib/components/metrics/GoalForm.svelte';
-  import ProfileForm from '$lib/components/metrics/ProfileForm.svelte';
-  import TargetsForm from '$lib/components/metrics/TargetsForm.svelte';
   import WeeklyReview from '$lib/components/metrics/WeeklyReview.svelte';
   import WellbeingNotice from '$lib/components/WellbeingNotice.svelte';
   import type { PageProps } from './$types';
@@ -21,29 +22,35 @@
   let { data }: PageProps = $props();
 
   const SCORE_MAX = 5;
-  const fields = $derived(data.bundle?.fields ?? null);
+  const MIN_POINTS = 2;
+  const SEPARATOR = ' · ';
+  const axisFormat = new Intl.DateTimeFormat(getLocale(), { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const formatDate = (date: string) => axisFormat.format(Date.parse(`${date}T00:00:00Z`));
+
+  const fields = $derived(data.fields);
+  const goal = $derived(data.goal?.goal ?? null);
+  const slope = $derived(fields?.weightSlope?.value ?? null);
   const tdee = $derived(fields?.tdee?.value ?? null);
   const intake = $derived(fields?.intake?.value ?? null);
-  const targets = $derived(fields?.targets?.value ?? null);
-  const next = $derived(fields?.nextTargets?.value ?? null);
+  const computed = $derived(fields?.targets?.value ?? null);
+  const upcoming = $derived(fields?.nextTargets?.value ?? null);
+  const own = $derived(data.goal?.targets ?? null);
+  const targets = $derived(fuelTargets(own, computed ?? upcoming));
   const training = $derived(fields?.training?.value ?? null);
   // el suelo de energía de la semana (sin objetivos aún, el mínimo que jevi admite para unos propios)
-  const floor = $derived(targets?.floorKcal ?? TARGETS_LIMITS.minKcal);
+  const floor = $derived(computed?.floorKcal ?? TARGETS_LIMITS.minKcal);
   const lowIntake = $derived((intake?.days.filter((day) => day.status === 'complete' && day.kcal !== null && day.kcal < floor).length ?? 0) >= LOW_INTAKE_DAYS);
+
+  type Measure = Exclude<keyof WeekTrend, 'weekStart'>;
+  const weekly = (key: Measure) => data.trends.map((week) => ({ date: week.weekStart, value: week[key] }));
+  // una línea no puede dibujar lo que falta: solo las semanas con dato
+  const known = (key: Measure) => weekly(key).flatMap(({ date, value }) => (value === null ? [] : [{ date, value }]));
+  const weights = $derived(known('trendKg'));
+  const eaten = $derived(known('meanKcal'));
+  const spent = $derived(known('tdeeKcal'));
 </script>
 
 <svelte:head><title>{m.tab_reviews()} · {m.app_name()}</title></svelte:head>
-
-{#snippet macros(t: MacroTargets)}
-  <p><strong class="big">{kcal(t.kcal)}</strong></p>
-  <dl class="macros">
-    <div><dt class="muted">{m.macro_protein()}</dt><dd>{grams(t.proteinG)}</dd></div>
-    <div><dt class="muted">{m.macro_carbs()}</dt><dd>{grams(t.carbsG)}</dd></div>
-    <div><dt class="muted">{m.macro_fat()}</dt><dd>{grams(t.fatG)}</dd></div>
-  </dl>
-  {#if t.floored}<p class="muted small">{m.reviews_floored({ kcal: kcal(t.floorKcal) })}</p>{/if}
-  {#if t.stepCapped}<p class="muted small">{m.reviews_step_capped()}</p>{/if}
-{/snippet}
 
 <h1>{m.tab_reviews()}</h1>
 
@@ -52,126 +59,152 @@
   <HealthConsent readonly={data.readonly} />
 {:else}
   <WeekNav week={data.week} />
-  <GoalForm goal={goalOf(data.goal)} readonly={data.readonly} />
 
-  <section class="card">
-    <h2>{m.reviews_weight_title()}</h2>
-    {#if fields.weight}<p><strong class="big">{m.reviews_trend({ kg: decimal(fields.weight.value.trendKg) })}</strong></p>{/if}
-    {#if fields.weightSlope}
-      <p>{m.reviews_slope({ kg: signed(fields.weightSlope.value.kgPerWeek), pct: signed(fields.weightSlope.value.pctPerWeek) })}</p>
-    {:else}
-      <p class="muted">{m.reviews_slope_none()}</p>
-    {/if}
-  </section>
+  <div class="dashboard">
+    <div class="column">
+      <section class="card">
+        <div class="card-head">
+          <h2>{m.reviews_weight_title()}</h2>
+          {#if goal}<span class="muted small">{GOAL_LABELS[goal.kind]()}{#if goal.ratePctPerWeek}{SEPARATOR}{m.reviews_rate_weekly({ rate: rateLabel(goal.ratePctPerWeek) })}{/if}</span>{/if}
+        </div>
+        <p class="now">
+          <span><strong class="num big">{fields.weight ? decimal(fields.weight.value.trendKg) : '—'}</strong> <span class="muted">kg</span></span>
+          <span class="muted small">{slope ? m.reviews_slope({ kg: signed(slope.kgPerWeek), pct: signed(slope.pctPerWeek) }) : m.reviews_slope_none()}</span>
+        </p>
+        {#if weights.length >= MIN_POINTS}<TrendLine points={weights} label={m.reviews_weight_title()} format={decimal} {formatDate} listed />{/if}
+      </section>
 
-  <section class="card">
-    <div class="split">
-      <h2>{m.reviews_energy_title()}</h2>
-      {#if tdee}<span class="badge" class:neutral={tdee.status !== 'ok'}>{TDEE_LABELS[tdee.status]()}</span>{/if}
-    </div>
-    {#if tdee?.kcal}
-      <p><strong class="big">{kcal(tdee.kcal)}</strong></p>
-      {#if tdee.low !== null && tdee.high !== null}<p class="muted small">{m.reviews_tdee_range({ low: decimal(tdee.low), high: decimal(tdee.high) })}</p>{/if}
-      {#if tdee.reason}<p class="muted small">{PAUSE_LABELS[tdee.reason]()}</p>{/if}
-      {#if tdee.status === 'warming' && tdee.priorSource === 'mifflin'}<p class="muted small">{m.reviews_tdee_prior()}</p>{/if}
-    {:else}
-      <p class="muted">{m.reviews_tdee_none()}</p>
-    {/if}
-  </section>
+      <section class="card">
+        <div class="card-head">
+          <h2>{m.today_energy_title()}</h2>
+          {#if tdee}<span class="badge" class:neutral={tdee.status !== 'ok'}>{TDEE_LABELS[tdee.status]()}</span>{/if}
+        </div>
+        <dl>
+          <div><dt class="key eaten">{m.reviews_eaten()}</dt><dd><strong class="num big">{intake?.meanKcal == null ? '—' : integer(intake.meanKcal)}</strong> <span class="muted">kcal</span></dd></div>
+          <div><dt class="key spent">{m.reviews_spent()}</dt><dd><strong class="num big">{tdee?.kcal == null ? '—' : integer(tdee.kcal)}</strong> <span class="muted">kcal</span></dd></div>
+        </dl>
+        {#if eaten.length >= MIN_POINTS || spent.length >= MIN_POINTS}
+          <TrendLine points={eaten} compare={spent} label="{m.reviews_eaten()} / {m.reviews_spent()}" format={integer} {formatDate} listed />
+        {/if}
+        <p class="muted small">
+          {#if !tdee?.kcal}{m.reviews_tdee_none()}{:else if tdee.reason}{PAUSE_LABELS[tdee.reason]()}{:else if intake}{m.reviews_days({ complete: intake.completeDays, partial: intake.partialDays, unlogged: intake.unloggedDays })}{/if}
+        </p>
+      </section>
 
-  {#if intake}
-    <section class="card">
-      <h2>{m.reviews_intake_title()}</h2>
-      <p>{m.reviews_days({ complete: intake.completeDays, partial: intake.partialDays, unlogged: intake.unloggedDays })}</p>
-      {#if intake.meanKcal !== null}<p class="muted">{m.reviews_mean({ kcal: kcal(intake.meanKcal), protein: grams(intake.meanProtein) })}</p>{/if}
-    </section>
-  {/if}
+      <section class="card">
+        <h2>{m.macro_protein()}</h2>
+        <p>
+          <strong class="num big">{intake?.meanProtein == null ? '—' : integer(intake.meanProtein)}</strong>
+          <span class="muted">{targets ? `/ ${grams(Math.round(targets.protein))}` : 'g'}</span>
+        </p>
+        {#if known('meanProtein').length}<WeekBars points={weekly('meanProtein')} label={m.macro_protein()} format={integer} {formatDate} color="var(--protein)" target={targets?.protein ?? null} />{/if}
+      </section>
 
-  {#if targets}
-    <section class="card">
-      <h2>{m.reviews_targets_title()}</h2>
-      {@render macros(targets)}
-      <p class="muted small">{m.reviews_protein_range({ min: grams(targets.proteinMinG), max: grams(targets.proteinMaxG) })}</p>
-      {#if next && next.kcal !== targets.kcal}
-        <h3>{m.reviews_targets_next()}</h3>
-        {@render macros(next)}
+      {#if training}
+        <section class="card">
+          <div class="card-head">
+            <h2>{m.tab_training()}</h2>
+            <a href={`${TRAINING_PATH}?${WEEK_PARAM}=${data.week}`}>{m.training_week_title()}<ChevronRight size={18} aria-hidden="true" /></a>
+          </div>
+          <p class="now">
+            <span><strong class="num big">{integer(training.workingSets)}</strong> <span class="muted">{m.training_stat_sets()}</span></span>
+            <span class="muted small">{m.training_stat_workouts()}: {training.workouts}</span>
+          </p>
+          <WeekBars points={weekly('workingSets')} label={m.training_stat_sets()} format={integer} {formatDate} />
+        </section>
       {/if}
-    </section>
-  {/if}
-  <TargetsForm targets={data.goal?.targets ?? null} computed={next ?? targets} readonly={data.readonly} />
-  <WellbeingNotice {lowIntake} />
+    </div>
 
-  {#if fields.anchors.length}
-    <section class="card">
-      <h2>{m.reviews_scores_title()}</h2>
-      <ul>
-        {#each fields.anchors as { value } (value.dimension)}
-          <li class="split">
-            <span>{ANCHOR_LABELS[value.dimension]()}</span>
-            <span class="score" aria-label={m.reviews_score({ score: value.score })}>
-              {#each Array.from({ length: SCORE_MAX }, (_, i) => i < value.score) as on, i (i)}<span class="dot" class:on></span>{/each}
-            </span>
-          </li>
-        {/each}
-      </ul>
-    </section>
-  {/if}
+    <div class="column">
+      {#if fields.anchors.length}
+        <section class="card">
+          <h2>{m.reviews_scores_title()}</h2>
+          <ul>
+            {#each fields.anchors as { value } (value.dimension)}
+              <li>
+                <span>{ANCHOR_LABELS[value.dimension]()}</span>
+                <span class="score" role="img" aria-label={m.reviews_score({ score: value.score })}>
+                  {#each Array.from({ length: SCORE_MAX }, (_, i) => i < value.score) as on, i (i)}<span class="dot" class:on></span>{/each}
+                </span>
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
 
-  {#if data.weekly}<WeeklyReview initial={data.weekly} week={data.week} readonly={data.readonly} />{/if}
+      {#if data.weekly}<WeeklyReview initial={data.weekly} week={data.week} readonly={data.readonly} />{/if}
 
-  {#if training && training.workouts > 0}
-    <section class="card">
-      <div class="split">
-        <h2>{m.training_week_title()}</h2>
-        <a href={`${TRAINING_PATH}?${WEEK_PARAM}=${data.week}`}>{m.tab_training()}</a>
-      </div>
-      <dl class="macros">
-        <div><dt class="muted">{m.training_stat_workouts()}</dt><dd>{training.workouts}</dd></div>
-        <div><dt class="muted">{m.training_stat_sets()}</dt><dd>{training.workingSets}</dd></div>
-        <div><dt class="muted">{m.training_stat_minutes()}</dt><dd>{training.minutes}</dd></div>
-      </dl>
-    </section>
-  {/if}
-
-  {#if data.profile}<ProfileForm profile={data.profile} readonly={data.readonly} />{/if}
+      <section class="card">
+        <div class="card-head">
+          <h2>{m.reviews_targets_title()}</h2>
+          <a href={GOALS_PATH}>{m.reviews_change()}<ChevronRight size={18} aria-hidden="true" /></a>
+        </div>
+        {#if targets}
+          <p><strong class="num big">{integer(targets.kcal)}</strong> <span class="muted">kcal</span></p>
+          <p class="muted small">{[`${m.macro_protein()} ${grams(Math.round(targets.protein))}`, `${m.macro_carbs()} ${grams(Math.round(targets.carbs))}`, `${m.macro_fat()} ${grams(Math.round(targets.fat))}`].join(SEPARATOR)}</p>
+          {#if !own && computed && upcoming && upcoming.kcal !== computed.kcal}
+            <p>{m.reviews_targets_next()}: <strong>{kcal(upcoming.kcal)}</strong></p>
+            {#if upcoming.floored}<p class="muted small">{m.reviews_floored({ kcal: kcal(upcoming.floorKcal) })}</p>{/if}
+            {#if upcoming.stepCapped}<p class="muted small">{m.reviews_step_capped()}</p>{/if}
+          {/if}
+        {:else}
+          <p class="muted">{m.today_no_targets()}</p>
+        {/if}
+      </section>
+      <WellbeingNotice {lowIntake} />
+    </div>
+  </div>
 {/if}
 
 <style>
+  .now {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--sp-1) var(--sp-3);
+  }
+  dl {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--sp-3);
+  }
+  /* la leyenda de las dos líneas */
+  .key {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+  }
+  .key::before {
+    content: '';
+    width: 14px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+  .key.spent::before {
+    background: var(--muted);
+  }
   ul {
     display: grid;
-    gap: var(--sp-2);
+    gap: var(--sp-3);
     margin: 0;
     padding: 0;
     list-style: none;
   }
-  h3 {
-    margin: var(--sp-2) 0 0;
-    font-size: 0.9rem;
-  }
-  .split {
+  li {
     display: flex;
     justify-content: space-between;
-    align-items: baseline;
+    align-items: center;
     gap: var(--sp-4);
-  }
-  .big {
-    font-size: 1.6rem;
-  }
-  .small {
-    font-size: 0.85rem;
-  }
-  .macros {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: var(--sp-2);
   }
   .score {
     display: inline-flex;
     gap: var(--sp-1);
   }
   .dot {
-    width: 10px;
-    height: 10px;
+    width: 12px;
+    height: 12px;
     border-radius: 50%;
     background: color-mix(in srgb, var(--muted) 24%, transparent);
   }

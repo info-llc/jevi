@@ -84,6 +84,18 @@ test('callback: state distinto o ausente, sesión distinta, sin sesión o denega
   assert.equal(getHevyConnection(b.userId), null);
 });
 
+test('empezado en la configuración inicial, vuelve a su paso, también si falla', async () => {
+  fake.addUser('h-setup');
+  const { userId, token } = testUser('setup-sub');
+  const denied = await start(token, '?setup=1');
+  const back = locationOf(await callback(`${session(token)}; ${denied.cookie}`, { error: 'access_denied', state: denied.state }));
+  assert.equal(`${back.pathname}${back.search}`, '/setup?step=hevy&error=denied');
+  const { state, cookie } = await start(token, '?setup=1');
+  const done = locationOf(await callback(`${session(token)}; ${cookie}`, { code: fake.code('h-setup'), state }));
+  assert.equal(`${done.pathname}${done.search}`, '/setup?step=hevy&connected=1');
+  assert.notEqual(getHevyConnection(userId), null);
+});
+
 test('start solo desde jevi: cross-site o sin Sec-Fetch-Site → 403; same-origin o none → hevy', async () => {
   const { token } = testUser('site-sub');
   assert.equal((await start(token, '?relink=1', 'cross-site')).res.status, 403);

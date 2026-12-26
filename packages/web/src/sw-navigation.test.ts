@@ -21,5 +21,5 @@ test('las navegaciones que responde el servidor no reciben el 200.html del sw', 
 });
 
 test('una versión nueva toma el control sin esperar a que se cierren las pestañas de la anterior', () => {
-  assert.match(CONFIG, /workbox: \{ \.\.\.pwa\.workbox, skipWaiting: true, clientsClaim: true \}/);
+  assert.match(CONFIG, /workbox: \{ .*skipWaiting: true, clientsClaim: true \}/);
 });

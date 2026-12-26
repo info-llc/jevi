@@ -23,7 +23,7 @@
   import { m } from '$lib/paraglide/messages';
   import { api, apiErrorCode } from '$lib/api';
   import { getLocale } from '$lib/i18n';
-  import { addFoodHref, DAY_DEPENDENCY, RECIPES_PATH, REVIEWS_PATH } from '$lib/paths';
+  import { addFoodHref, DAY_DEPENDENCY, RECIPES_PATH, SETUP_PATH } from '$lib/paths';
   import { dayHref, grams as gramsLabel, integer, kcal, SLOT_LABELS, STATUS_LABELS, today } from '$lib/nutrition';
   import EditItem from '$lib/components/food/EditItem.svelte';
   import MealEstimates from '$lib/components/food/MealEstimates.svelte';
@@ -126,7 +126,7 @@
         <FuelSummary totals={day.totals} targets={data.targets} />
         {#if !data.readonly}
           <div class="actions">
-            {#if !data.targets}<a class="button secondary" href={REVIEWS_PATH}>{m.today_set_goal()}</a>{/if}
+            {#if !data.targets}<a class="button secondary" href={SETUP_PATH}>{m.setup_finish()}</a>{/if}
             {#if day.status === 'complete'}
               <button type="button" class="button secondary" disabled={busy} onclick={() => setCompleteness(day.date, 'partial')}>{m.day_mark_partial()}</button>
             {:else if day.status === 'partial'}

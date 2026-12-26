@@ -58,6 +58,6 @@ export default createWebConfig({
     injectRegister: false,
     // con injectRegister false, el plugin ignora el autoUpdate del preset: sin esto cada versión espera a que se cierren
     // todas las pestañas, y la vieja recarga en bucle una ruta que solo existe en la nueva
-    workbox: { ...pwa.workbox, skipWaiting: true, clientsClaim: true },
+    workbox: { ...('workbox' in pwa && pwa.workbox), skipWaiting: true, clientsClaim: true },
   },
 });

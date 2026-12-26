@@ -1,7 +1,7 @@
 // rum de openobserve (@platform/observability/browser) apagado: con storage none el sdk no se importa ni arranca, así
 // que no guarda nada en el navegador (el texto de cookies de la política de privacidad depende de ello) y captureError
 // y trackNavigations no hacen nada. encenderlo (cookie o memory) cambia ese texto
-import type { HandleClientError } from '@sveltejs/kit';
+import type { ClientInit, HandleClientError } from '@sveltejs/kit';
 import { version } from '$app/environment';
 import { BROWSER_STORAGE, captureError, initBrowserTelemetry } from '@platform/observability/browser';
 
@@ -14,4 +14,12 @@ initBrowserTelemetry({ service: SERVICE, version, apiOrigin: import.meta.env.VIT
 // errores de load y de navegación: sveltekit se los queda y no llegan a window.onerror
 export const handleError: HandleClientError = ({ error, status }) => {
   if (status !== NOT_FOUND) captureError(error, { status });
+};
+
+// una versión nueva toma el control mientras esta pestaña aún no pintó nada (recargaba una ruta que solo existe en la
+// nueva): chrome puede dejar esa recarga colgada, así que se pide otra. una ya pintada no se toca
+export const init: ClientInit = () => {
+  navigator.serviceWorker?.addEventListener('controllerchange', () => {
+    if (!document.querySelector('main')) location.reload();
+  });
 };

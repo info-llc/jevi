@@ -26,6 +26,7 @@ import {
   type TargetsDraft,
   type TdeePauseReason,
   type TdeeStatus,
+  type TrendsResponse,
   type VolumeZone,
   type WeekBundle,
   type WorkoutBundle,
@@ -42,6 +43,7 @@ const query = (params: Record<string, string>) => new URLSearchParams(params).to
 export const metricsApi = {
   week: (start: string) => get<WeekBundle>(`/api/metrics/week?${query({ [METRICS_QUERY.start]: start })}`),
   workout: (id: string) => get<WorkoutBundle>(`/api/metrics/workout?${query({ [METRICS_QUERY.id]: id })}`),
+  trends: (start: string) => get<TrendsResponse>(`/api/metrics/trends?${query({ [METRICS_QUERY.start]: start })}`),
   exercises: () => get<ExerciseListResponse>('/api/metrics/exercises'),
   exercise: (id: string) => get<ExerciseHistory>(`/api/metrics/exercise?${query({ [METRICS_QUERY.id]: id })}`),
   profile: () => get<BodyProfile>('/api/metrics/profile'),
@@ -120,6 +122,9 @@ const PCT = 100;
 // con signo (+0,8 / −0,5), para tendencias y saltos
 export const signed = (value: number): string => new Intl.NumberFormat(getLocale(), { maximumFractionDigits: SIGNED_DIGITS, signDisplay: 'exceptZero' }).format(value);
 export const percent = (ratio: number): string => decimal(ratio * PCT);
+const RATE_DIGITS = 2;
+/** un ritmo en % del peso por semana (0,25 %) */
+export const rateLabel = (pct: number): string => new Intl.NumberFormat(getLocale(), { style: 'percent', maximumFractionDigits: RATE_DIGITS }).format(pct / PCT);
 
 export const GOAL_LABELS: Record<GoalKind, () => string> = { cut: m.goal_cut, maintain: m.goal_maintain, bulk: m.goal_bulk };
 
