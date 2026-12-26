@@ -130,6 +130,10 @@ export const CONSENT_ERROR = 'consent' satisfies HevyConnectError;
 export const HEVY_ERROR_PARAM = 'error';
 export const HEVY_CONNECTED_PARAM = 'connected';
 export const HEVY_RELINK_PARAM = 'relink';
+// el enlace empezó en la configuración inicial: el callback vuelve a ella
+export const HEVY_SETUP_PARAM = 'setup';
+export const SETUP_PATH = '/setup';
+export const SETUP_STEP_PARAM = 'step';
 
 export interface HevyConnectionInfo {
   username: string | null;

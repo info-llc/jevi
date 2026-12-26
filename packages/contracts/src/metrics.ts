@@ -409,6 +409,23 @@ export interface ExerciseHistory {
   sessions: ExerciseSession[];
 }
 
+// ---------- tendencias por semana (solo para la web: ningún agente las lee) ----------
+// null: esa semana no tiene pesos, no está cerrada (su gasto) o no tiene días completos (sus medias)
+export interface WeekTrend {
+  weekStart: string;
+  trendKg: number | null;
+  tdeeKcal: number | null;
+  meanKcal: number | null;
+  meanProtein: number | null;
+  workouts: number;
+  workingSets: number;
+}
+
+// de la más antigua a la pedida
+export interface TrendsResponse {
+  weeks: WeekTrend[];
+}
+
 // ---------- perfil para el bmr (mifflin–st jeor) ----------
 export interface BodyProfile {
   sex: BmrSex | null;

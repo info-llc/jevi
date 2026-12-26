@@ -1,5 +1,6 @@
 // rutas de la spa y de la api que la web enlaza
-import { RUNNER_PAGES, type MealSlot } from '@jevi/contracts';
+import type { SetupView } from '$lib/setup';
+import { RUNNER_PAGES, SETUP_PATH, SETUP_STEP_PARAM, type MealSlot } from '@jevi/contracts';
 
 export const HOME_PATH = '/';
 export const FOOD_PATH = '/food';
@@ -15,9 +16,13 @@ export const workoutHref = (id: string): string => `${WORKOUT_PATH}?${ID_PARAM}=
 export const exerciseHref = (id: string): string => `${EXERCISE_PATH}?${ID_PARAM}=${encodeURIComponent(id)}`;
 export const REVIEWS_PATH = '/reviews';
 export const SETTINGS_PATH = '/settings';
+export const GOALS_PATH = '/settings/goals';
 export const SESSIONS_PATH = '/settings/sessions';
 export const HEVY_SETTINGS_PATH = '/settings/hevy';
 export const AGENT_SETTINGS_PATH = '/settings/agent';
+// la configuración inicial, en su primer paso pendiente o en `step`
+export { SETUP_PATH, SETUP_STEP_PARAM as STEP_PARAM };
+export const setupHref = (step: SetupView): string => `${SETUP_PATH}?${SETUP_STEP_PARAM}=${step}`;
 export const LOGIN_PATH = '/login';
 // tras borrar la cuenta, login lo confirma
 export const ACCOUNT_DELETED_PARAM = 'deleted';

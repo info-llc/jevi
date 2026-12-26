@@ -47,7 +47,7 @@ const PRODUCTIVE: ReadonlySet<string> = new Set(['productive', 'high']);
 
 const inRange = (date: string, from: string, to: string) => date >= from && date <= to;
 
-function intakeOf(history: History, weekStart: string, cutoff: string): IntakeWeek {
+export function intakeOf(history: History, weekStart: string, cutoff: string): IntakeWeek {
   const byDay = new Map(history.days.map((day) => [day.date, day]));
   const elapsed = Math.max(0, Math.min(DAYS_PER_WEEK, daysBetween(weekStart, cutoff) + 1));
   const days: DayIntake[] = Array.from({ length: elapsed }, (_, i) => {

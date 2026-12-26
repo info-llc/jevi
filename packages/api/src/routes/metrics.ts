@@ -1,7 +1,7 @@
 // métricas (/api/metrics): los bundles del motor sobre lo guardado del titular, calculados en cada petición (nada se
 // guarda: los mismos datos dan el mismo bundle y el mismo hash), el perfil corporal del prior del tdee, el objetivo
 // (guardado; goal y rate en la query lo sustituyen en esa petición) y los objetivos propios. todo bajo el
-// consentimiento de salud, y los ejercicios con su historia (solo para la web); fechas, ids y objetivo van en la query o el cuerpo, que no llegan a los spans
+// consentimiento de salud, y las tendencias por semana y los ejercicios con su historia (solo para la web); fechas, ids y objetivo van en la query o el cuerpo, que no llegan a los spans
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import {
@@ -23,13 +23,14 @@ import {
   type Goal,
   type GoalResponse,
   type TargetsErrorResponse,
+  type TrendsResponse,
   type WeekBundle,
   type WorkoutBundle,
 } from '@jevi/contracts';
 import { buildDayBundle } from '@jevi/metrics';
 import { getBodyProfile, updateBodyProfile } from '../queries/users.js';
 import { getUserGoal, saveUserGoal, saveUserTargets } from '../queries/weekly.js';
-import { exercise, exercises, goalOf, goalView, loadHistory, METRICS_HISTORY_DAYS, setUserTargets, weekBundle, workoutBundle } from '../services/metrics.js';
+import { exercise, exercises, goalOf, goalView, loadHistory, METRICS_HISTORY_DAYS, setUserTargets, trends, weekBundle, workoutBundle } from '../services/metrics.js';
 import { localDateSchema } from './nutrition-schemas.js';
 import { API_ERRORS, HEVY_ID_MAX_CHARS, HTTP_STATUS } from '../constants.js';
 import { requireHealthConsent } from './guards.js';
@@ -56,6 +57,7 @@ const targetsSchema = z
   })
   .strict();
 const weekQuery = z.object({ start: localDateSchema.optional(), ...goalQuery });
+const trendsQuery = z.object({ start: localDateSchema.optional() });
 const dayQuery = z.object({ date: localDateSchema.optional(), ...goalQuery });
 const exerciseQuery = z.object({ id: z.string().min(1).max(HEVY_ID_MAX_CHARS) });
 const workoutQuery = exerciseQuery.extend(goalQuery);
@@ -85,6 +87,16 @@ metrics.get('/week', (c) => {
   const weekStart = weekStartOf(query.data.start ?? today);
   if (weekStart > addDays(today, FUTURE_MARGIN_DAYS)) return invalid(c);
   return c.json<WeekBundle>(weekBundle(c.get('user').id, timezone, weekStart, goalFor(c, query.data), today));
+});
+
+metrics.get('/trends', (c) => {
+  const query = trendsQuery.safeParse(c.req.query());
+  const timezone = timezoneOf(c);
+  const today = localDate(Date.now(), timezone);
+  if (!query.success) return invalid(c);
+  const weekStart = weekStartOf(query.data.start ?? today);
+  if (weekStart > addDays(today, FUTURE_MARGIN_DAYS)) return invalid(c);
+  return c.json<TrendsResponse>({ weeks: trends(c.get('user').id, timezone, weekStart, today) });
 });
 
 metrics.get('/day', (c) => {

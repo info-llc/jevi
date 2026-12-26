@@ -14,7 +14,10 @@ import {
   HEVY_CONNECTED_PARAM,
   HEVY_ERROR_PARAM,
   HEVY_RELINK_PARAM,
+  HEVY_SETUP_PARAM,
   HEVY_WORKOUTS_QUERY,
+  SETUP_PATH,
+  SETUP_STEP_PARAM,
   type HevyConnectError,
   type HevyStatusResponse,
   type HevyWorkoutsResponse,
@@ -58,8 +61,8 @@ const workoutsQuery = z.object({
     })
     .optional(),
 });
-const RELINK_ON = '1';
-const CONNECTED_ON = '1';
+const FLAG_ON = '1';
+const HEVY_SETUP_STEP = 'hevy';
 const WEBHOOK_EVENT = 'workout.created';
 const PAYLOAD_TOO_LARGE = 413;
 const SEC_FETCH_SITE = 'sec-fetch-site';
@@ -86,8 +89,10 @@ const parseJson = (raw: string): unknown => {
   }
 };
 
-const toSettings = (c: Context, query: Record<string, string>) => c.redirect(`${HEVY_SETTINGS_PATH}?${new URLSearchParams(query)}`);
-const fail = (c: Context, reason: HevyConnectError) => toSettings(c, { [HEVY_ERROR_PARAM]: reason });
+// vuelve adonde empezó: ajustes o su paso de la configuración inicial
+const back = (c: Context, query: Record<string, string>, setup: boolean) =>
+  c.redirect(`${setup ? SETUP_PATH : HEVY_SETTINGS_PATH}?${new URLSearchParams({ ...(setup && { [SETUP_STEP_PARAM]: HEVY_SETUP_STEP }), ...query })}`);
+const fail = (c: Context, reason: HevyConnectError, setup = false) => back(c, { [HEVY_ERROR_PARAM]: reason }, setup);
 
 const hevy = new Hono<AppEnv>();
 
@@ -103,11 +108,12 @@ hevy.get('/workouts', requireHealthConsent, (c) => {
 hevy.get('/oauth/start', (c) => {
   if (!START_SITES.has(c.req.header(SEC_FETCH_SITE) ?? '')) return c.json({ error: API_ERRORS.crossSite }, HTTP_STATUS.forbidden);
   const userId = c.get('user').id;
-  if (c.get('readonly')) return fail(c, 'readonly');
-  if (!consentInForce(userId, HEALTH_DATA_CONSENT)) return fail(c, 'consent');
-  if (!connectLimiter.take(`start:${userId}`)) return fail(c, 'rate_limited');
-  const started = startHevyConnect(sessionId(getCookie(c, SESSION_COOKIE) ?? ''), c.req.query(HEVY_RELINK_PARAM) === RELINK_ON);
-  if (!started) return fail(c, 'unconfigured');
+  const setup = c.req.query(HEVY_SETUP_PARAM) === FLAG_ON;
+  if (c.get('readonly')) return fail(c, 'readonly', setup);
+  if (!consentInForce(userId, HEALTH_DATA_CONSENT)) return fail(c, 'consent', setup);
+  if (!connectLimiter.take(`start:${userId}`)) return fail(c, 'rate_limited', setup);
+  const started = startHevyConnect(sessionId(getCookie(c, SESSION_COOKIE) ?? ''), { relink: c.req.query(HEVY_RELINK_PARAM) === FLAG_ON, setup });
+  if (!started) return fail(c, 'unconfigured', setup);
   setCookie(c, HEVY_STATE_COOKIE, started.state, { ...HOST_COOKIE, maxAge: HEVY_STATE_TTL_S });
   return c.redirect(started.url);
 });
@@ -123,18 +129,19 @@ hevy.get('/oauth/callback', async (c) => {
   // la cookie ata el navegador; el registro en servidor, la sesión y el solo uso: una repetición no llega a hevy
   const state = c.req.query('state') ?? '';
   const pending = cookieState && sameText(cookieState, state) ? takeHevyConnect(state) : null;
-  if (c.req.query('error')) return fail(c, 'denied');
+  if (c.req.query('error')) return fail(c, 'denied', pending?.setup);
   if (!pending) return fail(c, 'state');
   if (!sameText(pending.sid, sessionId(token))) return fail(c, 'session');
-  if (!consentInForce(session.userId, HEALTH_DATA_CONSENT)) return fail(c, 'consent');
+  const { relink, setup } = pending;
+  if (!consentInForce(session.userId, HEALTH_DATA_CONSENT)) return fail(c, 'consent', setup);
   const code = c.req.query('code') ?? '';
-  if (!HEVY_CODE_PATTERN.test(code)) return fail(c, 'exchange');
+  if (!HEVY_CODE_PATTERN.test(code)) return fail(c, 'exchange', setup);
   try {
-    const outcome = await linkHevyAccount(session.userId, code, pending.relink);
-    return outcome === 'connected' ? toSettings(c, { [HEVY_CONNECTED_PARAM]: CONNECTED_ON }) : fail(c, 'linked_elsewhere');
+    const outcome = await linkHevyAccount(session.userId, code, relink);
+    return outcome === 'connected' ? back(c, { [HEVY_CONNECTED_PARAM]: FLAG_ON }, setup) : fail(c, 'linked_elsewhere', setup);
   } catch (err) {
     log.warn(`callback de hevy fallido (titular ${session.userId}):`, err);
-    return fail(c, 'exchange');
+    return fail(c, 'exchange', setup);
   }
 });
 

@@ -1,119 +1,15 @@
 <script lang="ts">
-  // /settings/hevy: conexión oauth, estado de la sync y desconexión con purga; y el consentimiento de datos de salud
-  // (requisito para conectar, sincronizar y registrar comida y peso), que se da y se retira aquí. el callback vuelve
-  // aquí con ?connected o ?error=<motivo>
-  import { invalidateAll } from '$app/navigation';
-  import { page } from '$app/state';
-  import { HEVY_CONNECTED_PARAM, HEVY_ERROR_PARAM, HEVY_RELINK_PARAM, type HevyConnectError } from '@jevi/contracts';
+  // /settings/hevy: la conexión con hevy y el consentimiento de datos de salud (requisito para conectar, sincronizar y
+  // registrar comida y peso), que se da y se retira aquí: retirarlo desconecta hevy y purga lo derivado y lo registrado
   import { m } from '$lib/paraglide/messages';
-  import { api, API_BASE } from '$lib/api';
-  import { getLocale } from '$lib/i18n';
-  import { HEVY_START_PATH } from '$lib/paths';
   import HealthConsent from '$lib/components/HealthConsent.svelte';
+  import HevyLink from '$lib/components/hevy/HevyLink.svelte';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
-  let busy = $state(false);
-  let failed = $state(false);
-
-  const RELINK_ON = '1';
-  const DATE_FORMAT: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' };
-
-  const errors: Record<HevyConnectError, () => string> = {
-    unconfigured: m.hevy_unavailable,
-    readonly: m.settings_readonly,
-    consent: m.hevy_error_consent,
-    denied: m.hevy_error_denied,
-    state: m.hevy_error_state,
-    session: m.hevy_error_session,
-    exchange: m.hevy_error_exchange,
-    linked_elsewhere: m.hevy_error_linked_elsewhere,
-    rate_limited: m.hevy_error_rate_limited,
-  };
-
-  const status = $derived(data.hevy);
-  const connection = $derived(status?.connection ?? null);
-  const error = $derived(page.url.searchParams.get(HEVY_ERROR_PARAM) as HevyConnectError | null);
-  const justConnected = $derived(page.url.searchParams.has(HEVY_CONNECTED_PARAM) && connection !== null);
-  const startUrl = `${API_BASE}${HEVY_START_PATH}`;
-  const relinkUrl = `${startUrl}?${HEVY_RELINK_PARAM}=${RELINK_ON}`;
-  const dateTime = new Intl.DateTimeFormat(getLocale(), DATE_FORMAT);
-
-  async function run(task: () => Promise<void>, what: string) {
-    busy = true;
-    failed = false;
-    try {
-      await task();
-      await invalidateAll();
-    } catch (err) {
-      console.error(`[hevy] ${what} fallido:`, err);
-      failed = true;
-    } finally {
-      busy = false;
-    }
-  }
-
-  function disconnect() {
-    if (confirm(m.hevy_disconnect_confirm())) void run(api.disconnectHevy, 'desconexión');
-  }
 </script>
 
-{#if justConnected}<p class="notice" role="status">{m.hevy_just_connected()}</p>{/if}
-{#if error && errors[error]}
-  <div class="notice" role="alert">
-    <p>{errors[error]()}</p>
-    {#if error === 'linked_elsewhere' && !data.readonly}<a href={relinkUrl} data-sveltekit-reload>{m.hevy_relink()}</a>{/if}
-  </div>
-{/if}
-
-<section class="card">
-  <h2>{m.settings_hevy()}</h2>
-  {#if !status?.available}
-    <p class="muted">{m.hevy_unavailable()}</p>
-  {:else if connection}
-    <dl>
-      <div><dt class="muted">{m.hevy_account()}</dt><dd>{connection.username ?? '—'}</dd></div>
-      <div>
-        <dt class="muted">{m.hevy_last_sync()}</dt>
-        <dd>{connection.lastSyncAt ? dateTime.format(connection.lastSyncAt) : m.hevy_never()}</dd>
-      </div>
-    </dl>
-    {#if !status.healthConsent}
-      <p class="notice" role="alert">{m.hevy_consent_paused()}</p>
-    {:else if connection.status === 'broken'}
-      <p class="notice" role="alert">{m.hevy_broken()}</p>
-      {#if !data.readonly}<a class="button" href={startUrl} data-sveltekit-reload>{m.hevy_reconnect()}</a>{/if}
-    {:else if connection.backfilling}
-      <p class="muted">{m.hevy_backfilling()}</p>
-    {/if}
-    <button type="button" class="button secondary" onclick={disconnect} disabled={busy || data.readonly}>{m.hevy_disconnect()}</button>
-  {:else if status.healthConsent}
-    <p>{m.hevy_connect_body()}</p>
-    {#if !data.readonly}<a class="button" href={startUrl} data-sveltekit-reload>{m.hevy_connect()}</a>{/if}
-  {:else}
-    <p class="muted">{m.hevy_error_consent()}</p>
-  {/if}
-  {#if failed}<p class="error" role="alert">{m.error_generic()}</p>{/if}
-</section>
-
-<!-- el consentimiento de salud (art. 9) se da y se retira aquí: retirarlo desconecta hevy y purga lo derivado y lo
-     registrado de comida y peso -->
-<HealthConsent given={status?.healthConsent ?? false} readonly={data.readonly} />
+<HevyLink status={data.hevy} readonly={data.readonly} />
+<HealthConsent given={data.hevy?.healthConsent ?? false} readonly={data.readonly} />
 
 <p class="muted">{m.app_tagline()}</p>
-
-<style>
-  dl {
-    display: grid;
-    gap: var(--sp-2);
-  }
-  dl div {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--sp-4);
-  }
-  .notice {
-    display: grid;
-    gap: var(--sp-2);
-  }
-</style>

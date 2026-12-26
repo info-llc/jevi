@@ -19,10 +19,11 @@ import {
   type Goal,
   type GoalResponse,
   type TargetsErrorResponse,
+  type TrendsResponse,
   type WeekBundle,
   type WorkoutBundle,
 } from '@jevi/contracts';
-import { buildDayBundle, buildWeekBundle, buildWorkoutBundle, exerciseHistory, exerciseList, MAINTAIN_TOLERANCE_KCAL, nutritionOnly, syntheticHistory } from '@jevi/metrics';
+import { buildDayBundle, buildWeekBundle, buildWorkoutBundle, exerciseHistory, exerciseList, MAINTAIN_TOLERANCE_KCAL, nutritionOnly, syntheticHistory, weekTrends } from '@jevi/metrics';
 import app from '../app.js';
 import { getDb } from '../db/connection.js';
 import { auditLog, hevyWorkout } from '../db/schema.js';
@@ -108,6 +109,17 @@ test('los ejercicios: la lista, y la historia de uno igual que en el motor; el a
   const stranger = testUser('metrics-exercises-stranger');
   assert.deepEqual(await getJson<ExerciseListResponse>(stranger.token, `${BASE}/exercises`), { exercises: [] });
   assert.equal((await get(stranger.token, `${BASE}/exercise?id=${templateId}`)).status, 404);
+});
+
+test('las tendencias por semana: las del motor sobre el historial entero, hasta la semana pedida, y vacías para otro', async () => {
+  const { weeks } = await getJson<TrendsResponse>(owner.token, `${BASE}/trends?start=${LAST_WEEK}`);
+  assert.deepEqual(weeks, weekTrends(history, today(), LAST_WEEK));
+  assert.ok(weeks.some((week) => week.workouts > 0 && week.meanKcal !== null && week.trendKg !== null));
+  assert.equal((await getJson<TrendsResponse>(owner.token, `${BASE}/trends`)).weeks.at(-1)?.weekStart, weekStartOf(today()));
+  assert.equal((await get(owner.token, `${BASE}/trends?start=ayer`)).status, 400);
+  assert.equal((await get(owner.token, `${BASE}/trends?start=${addDays(today(), 14)}`)).status, 400);
+  const stranger = testUser('metrics-trends-stranger');
+  assert.ok((await getJson<TrendsResponse>(stranger.token, `${BASE}/trends`)).weeks.every((week) => week.workouts === 0 && week.trendKg === null));
 });
 
 test('un entreno de hace más de METRICS_HISTORY_DAYS también tiene su página, y su mejor marca sigue contando para los récords', async () => {
