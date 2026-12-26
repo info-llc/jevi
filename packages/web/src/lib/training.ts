@@ -1,6 +1,7 @@
 // lo que calculan las pantallas de entreno a partir de la api: entrenos por mes o de una semana, la búsqueda de
 // ejercicios, el número de cada serie y los puntos de la gráfica de un periodo
 import type { ClassifiedSet, ExerciseListItem, ExerciseSession } from '@jevi/contracts';
+import { matches } from './text.ts';
 
 interface Started {
   startTime: number;
@@ -30,17 +31,8 @@ export const startedWithin = <T extends Started>(workouts: readonly T[], from: s
     return date >= from && date <= to;
   });
 
-const MARKS_RE = /\p{M}/gu;
-const fold = (text: string): string => text.normalize('NFD').replace(MARKS_RE, '').toLowerCase();
-
 /** los ejercicios cuyo nombre contiene cada palabra buscada, sin mirar mayúsculas ni tildes */
-export function searchExercises<T extends Pick<ExerciseListItem, 'title'>>(exercises: readonly T[], search: string): T[] {
-  const words = fold(search).split(/\s+/).filter(Boolean);
-  return exercises.filter(({ title }) => {
-    const name = fold(title);
-    return words.every((word) => name.includes(word));
-  });
-}
+export const searchExercises = <T extends Pick<ExerciseListItem, 'title'>>(exercises: readonly T[], search: string): T[] => exercises.filter(({ title }) => matches(title, search));
 
 export type SetKind = 'warmup' | 'dropset' | 'failure';
 export interface NumberedSet {

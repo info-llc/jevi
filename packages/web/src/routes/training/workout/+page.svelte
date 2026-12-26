@@ -113,13 +113,6 @@
   header p::first-letter {
     text-transform: uppercase;
   }
-  .dashboard,
-  .column {
-    display: grid;
-    align-content: start;
-    gap: var(--sp-4);
-    min-width: 0;
-  }
   dl {
     display: grid;
     grid-template-columns: repeat(3, 1fr);

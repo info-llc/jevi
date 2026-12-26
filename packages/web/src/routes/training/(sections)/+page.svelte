@@ -81,17 +81,3 @@
   <HealthConsent readonly={data.readonly} />
 {/if}
 
-<style>
-  .dashboard,
-  .column {
-    display: grid;
-    align-content: start;
-    gap: var(--sp-4);
-    min-width: 0;
-  }
-  @media (min-width: 900px) {
-    .dashboard {
-      grid-template-columns: 1fr 1fr;
-    }
-  }
-</style>

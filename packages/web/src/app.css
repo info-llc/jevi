@@ -2,6 +2,7 @@
    nunca márgenes de un solo lado */
 :root {
   color-scheme: light dark;
+  accent-color: var(--accent);
   --bg: #f3f6f4;
   --surface: #ffffff;
   --raised: #edf1ee;
@@ -128,6 +129,14 @@ a {
   width: min(100%, var(--content-wide));
 }
 
+.dashboard,
+.column {
+  display: grid;
+  align-content: start;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+
 .card {
   display: grid;
   gap: var(--sp-4);
@@ -203,6 +212,13 @@ a {
   color: var(--text);
 }
 
+/* solo un icono */
+.button.icon {
+  flex: none;
+  width: var(--touch);
+  padding: 0;
+}
+
 .button.danger {
   background: var(--danger);
 }
@@ -210,6 +226,78 @@ a {
 .button:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* un botón que se lee como enlace */
+.link {
+  justify-self: start;
+  padding: var(--sp-1) 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+/* opciones en fila de las que vale una */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.chip {
+  min-height: 36px;
+  padding: var(--sp-1) var(--sp-3);
+  border: 0;
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.chip[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* avisos y acciones pegados abajo, sobre el contenido: aparecen sin moverlo */
+.view:has(> .dock) {
+  display: flex;
+  flex-direction: column;
+}
+
+.dock {
+  position: sticky;
+  margin-top: auto;
+  bottom: calc(var(--bottom-chrome) + var(--sp-3));
+  z-index: 1;
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.dock > * {
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 25%);
+}
+
+.dock > :not(.notice) {
+  border: 1px solid var(--rule);
+  background: var(--raised);
 }
 
 .notice {
@@ -226,7 +314,8 @@ a {
 
 /* width en %: un input cede su ancho intrínseco (~20 caracteres) y no ensancha la vista en móvil */
 input:not([type='checkbox']):not([type='radio']),
-select {
+select,
+textarea {
   width: 100%;
   min-width: 0;
   min-height: var(--touch);
@@ -257,6 +346,9 @@ select {
 @media (min-width: 900px) {
   :root {
     --bottom-chrome: var(--safe-bottom);
+  }
+  .dashboard {
+    grid-template-columns: 1fr 1fr;
   }
 }
 

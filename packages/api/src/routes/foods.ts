@@ -2,12 +2,12 @@
 // alimentos propios del titular, con tope por titular. lo que identifica un alimento va en la query o el cuerpo, nunca en el path: el
 // access log registra el path y no la query
 import { Hono, type Context } from 'hono';
-import { DEFAULT_LOCALE, HEALTH_DATA_CONSENT, MEAL_LIBRARY_LIMITS, type BarcodeResponse, type FoodDetail, type FoodSearchResponse, type UserFood, type UserFoodsResponse } from '@jevi/contracts';
+import { DEFAULT_LOCALE, FOOD_QUERY_MAX_LENGTH, FOOD_SEARCH_QUERY, HEALTH_DATA_CONSENT, MEAL_LIBRARY_LIMITS, type BarcodeResponse, type FoodDetail, type FoodSearchResponse, type UserFood, type UserFoodsResponse } from '@jevi/contracts';
 import { consentInForce } from '../queries/consents.js';
 import { DuplicateEanError, countUserFoods, createUserFood, deleteUserFood, listUserFoods, updateUserFood } from '../queries/user-foods.js';
-import { getFood, lookupBarcode, searchFoods, userFoodView } from '../services/foods.js';
-import { foodRefSchema, gtinSchema, idSchema, searchLimitSchema, userFoodSchema } from './nutrition-schemas.js';
-import { API_ERRORS, FOOD_QUERY_MAX_LENGTH, HTTP_STATUS } from '../constants.js';
+import { getFood, lookupBarcode, searchFoodsToLog, userFoodView } from '../services/foods.js';
+import { foodRefSchema, gtinSchema, idSchema, searchLimitSchema, searchSlotSchema, userFoodSchema } from './nutrition-schemas.js';
+import { API_ERRORS, HTTP_STATUS } from '../constants.js';
 import { requireHealthConsent } from './guards.js';
 import type { AppEnv } from '../app-env.js';
 
@@ -20,10 +20,11 @@ const foods = new Hono<AppEnv>();
 foods.use(requireHealthConsent);
 
 foods.get('/search', (c) => {
-  const query = c.req.query('q') ?? '';
-  const limit = searchLimitSchema.parse(c.req.query('limit'));
+  const query = c.req.query(FOOD_SEARCH_QUERY.q) ?? '';
+  const limit = searchLimitSchema.parse(c.req.query(FOOD_SEARCH_QUERY.limit));
+  const slot = searchSlotSchema.parse(c.req.query(FOOD_SEARCH_QUERY.slot));
   if (query.length > FOOD_QUERY_MAX_LENGTH) return invalid(c);
-  return c.json<FoodSearchResponse>({ results: searchFoods(c.get('user').id, query, localeOf(c), limit) });
+  return c.json<FoodSearchResponse>({ results: searchFoodsToLog(c.get('user').id, query, localeOf(c), limit, slot) });
 });
 
 foods.get('/item', (c) => {

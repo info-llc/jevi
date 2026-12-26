@@ -94,14 +94,14 @@
 {#if problem}
   <p class="muted" role="status">{problem === 'unsupported' ? m.barcode_unsupported() : m.barcode_camera_error()}</p>
 {:else}
-  <p class="muted">{m.barcode_scanning()}</p>
   <!-- svelte-ignore a11y_media_has_caption -->
-  <video bind:this={video} muted playsinline></video>
+  <video bind:this={video} aria-label={m.barcode_scanning()} muted playsinline></video>
 {/if}
 
 <style>
   video {
     width: 100%;
+    aspect-ratio: 4 / 3;
     max-height: 40vh;
     object-fit: cover;
     border-radius: var(--radius);

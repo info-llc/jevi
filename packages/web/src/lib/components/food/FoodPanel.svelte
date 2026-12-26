@@ -1,126 +1,165 @@
 <script lang="ts">
-  // ficha para registrar un alimento: valores por 100 g, raciones (las de la fuente y la del envase o la receta) y
-  // cuántas, gramos con vista previa, aviso atwater-ue si la energía declarada no cuadra con los macros y la
+  // la cantidad de un alimento, para registrarlo o corregirlo: gramos o raciones (las de la fuente y la del envase o la
+  // receta) con sus pasos, lo que suma, el aviso atwater-ue si la energía declarada no cuadra con los macros y la
   // atribución de off
-  import { untrack } from 'svelte';
-  import { GRAMS_PER_100, scaleNutrients, type FoodDetail, type MealItemBasis } from '@jevi/contracts';
+  import { untrack, type Snippet } from 'svelte';
+  import Minus from '@lucide/svelte/icons/minus';
+  import Plus from '@lucide/svelte/icons/plus';
+  import { GRAMS_PER_100, scaleNutrients, type FoodDetail, type FoodPortion, type ItemSource, type LoggedAmount } from '@jevi/contracts';
   import { m } from '$lib/paraglide/messages';
-  import { decimal, grams as gramsLabel, kcal, parseAmount, SOURCE_LABELS } from '$lib/nutrition';
+  import { gramsOf, openingMeasure, stepped } from '$lib/food-log';
+  import { decimal, grams as gramsLabel, integer, parseAmount, SOURCE_LABELS } from '$lib/nutrition';
 
   let {
     food,
+    last,
     busy,
-    onAdd,
+    submitLabel,
+    onSubmit,
+    children,
   }: {
-    food: FoodDetail;
+    // sin aviso atwater-ue al corregir lo ya registrado
+    food: Omit<FoodDetail, 'ref' | 'ean' | 'source' | 'atwater'> & { source: ItemSource; atwater: FoodDetail['atwater'] | null };
+    // la cantidad con la que se abre
+    last: LoggedAmount | null;
     busy: boolean;
-    onAdd: (grams: number, basis: Exclude<MealItemBasis, 'manual'>) => void;
+    submitLabel: string;
+    onSubmit: (grams: number, basis: 'grams' | 'portion') => void;
+    children?: Snippet;
   } = $props();
 
-  const portions = $derived([...food.portions, ...(food.servingG ? [{ label: m.food_serving(), grams: food.servingG }] : [])]);
-  // por defecto la ración del envase o 100 g; la ficha se monta de nuevo con cada alimento
-  let amount = $state(untrack(() => String(food.servingG ?? GRAMS_PER_100)));
-  let portionGrams = $state<number | null>(untrack(() => food.servingG));
-  // cuántas raciones de la elegida (2 de una receta, media de un envase)
-  let count = $state('1');
-  const GRAM_DECIMALS = 10;
-  const grams = $derived(parseAmount(amount));
-  const times = $derived(Math.max(parseAmount(count) ?? 1, 0));
-  const portionTotal = $derived(portionGrams === null ? null : Math.round(times * portionGrams * GRAM_DECIMALS) / GRAM_DECIMALS);
-  const preview = $derived(grams && grams > 0 ? scaleNutrients(food.per100, grams / GRAMS_PER_100) : null);
+  const SEPARATOR = ' · ';
+  const MACROS = [
+    { key: 'protein', label: m.macro_protein },
+    { key: 'carbs', label: m.macro_carbs },
+    { key: 'fat', label: m.macro_fat },
+  ] as const;
 
-  function pick(value: number) {
-    portionGrams = value;
-    amount = String(portionTotal);
+  const serving = $derived(food.servingG ? { label: m.food_serving(), grams: food.servingG } : null);
+  const portions = $derived([...(serving ? [serving] : []), ...food.portions]);
+  // la ficha se monta de nuevo con cada alimento
+  const opening = untrack(() => openingMeasure(last, portions, serving));
+  let portion = $state.raw(opening.portion);
+  let quantity = $state(String(opening.quantity));
+
+  const amount = $derived(parseAmount(quantity));
+  const grams = $derived(amount && amount > 0 ? gramsOf(amount, portion) : null);
+  const total = $derived(scaleNutrients(food.per100, (grams ?? 0) / GRAMS_PER_100));
+
+  // la ración recupera cuántas eran si lo registrado sale justo; si no, una
+  function pick(next: FoodPortion | null) {
+    const measure = next && last && openingMeasure({ ...last, basis: 'portion' }, [next], null);
+    quantity = next ? String(measure?.portion ? measure.quantity : 1) : String(Math.round(grams ?? GRAMS_PER_100));
+    portion = next;
   }
 
-  function recount() {
-    if (portionTotal) amount = String(portionTotal);
-  }
+  const step = (direction: 1 | -1) => (quantity = String(stepped(amount ?? 0, portion, direction)));
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (grams && grams > 0) onAdd(grams, grams === portionTotal ? 'portion' : 'grams');
+    if (grams) onSubmit(grams, portion ? 'portion' : 'grams');
   }
 </script>
 
-<form class="panel" onsubmit={submit}>
-  <div>
-    <strong>{food.name}</strong>
-    {#if food.brand}<span class="muted"> · {food.brand}</span>{/if}
-    <span class="badge">{SOURCE_LABELS[food.source]()}</span>
+<form onsubmit={submit}>
+  <header>
+    <h2>{food.name}</h2>
+    <p class="muted small">{[food.brand, SOURCE_LABELS[food.source]()].filter(Boolean).join(SEPARATOR)}</p>
+  </header>
+
+  <div class="total">
+    <p><strong class="num big">{integer(total.kcal)}</strong> <span class="muted">kcal</span></p>
+    <dl>
+      {#each MACROS as macro (macro.key)}
+        <div class={macro.key}>
+          <dt class="muted small">{macro.label()}</dt>
+          <dd class="num">{gramsLabel(total[macro.key])}</dd>
+        </div>
+      {/each}
+    </dl>
   </div>
-  <p class="muted">
-    {m.food_per_100()}: {kcal(food.per100.kcal)} · {m.macro_protein()} {gramsLabel(food.per100.protein)} · {m.macro_carbs()}
-    {gramsLabel(food.per100.carbs)} · {m.macro_fat()} {gramsLabel(food.per100.fat)}
-  </p>
-  {#if food.atwater.warn}
-    <p class="notice" role="status">{m.food_atwater_warning({ declared: decimal(food.per100.kcal), expected: decimal(food.atwater.expectedKcal) })}</p>
-  {/if}
+
+  <div class="quantity">
+    <div class="stepper">
+      <button type="button" class="button secondary icon" aria-label={m.food_less()} onclick={() => step(-1)}><Minus size={20} aria-hidden="true" /></button>
+      <input class="num" type="text" inputmode="decimal" autocomplete="off" required aria-label={portion ? m.food_portions_count() : m.food_amount()} bind:value={quantity} />
+      <button type="button" class="button secondary icon" aria-label={m.food_more()} onclick={() => step(1)}><Plus size={20} aria-hidden="true" /></button>
+    </div>
+    <p class="muted small" aria-live="polite">{portion ? `× ${portion.label} = ${gramsLabel(grams ?? 0)}` : m.food_grams()}</p>
+  </div>
 
   {#if portions.length}
     <div class="chips">
-      {#each portions as portion (portion.label)}
-        <button type="button" class="chip" class:active={portionGrams === portion.grams && grams === portionTotal} onclick={() => pick(portion.grams)}>
-          {portion.label} · {gramsLabel(portion.grams)}
-        </button>
+      <button type="button" class="chip" aria-pressed={!portion} onclick={() => pick(null)}>{m.food_grams()}</button>
+      {#each portions as option (option.label)}
+        <button type="button" class="chip" aria-pressed={portion?.label === option.label} onclick={() => pick(option)}>{option.label}{SEPARATOR}{gramsLabel(option.grams)}</button>
       {/each}
     </div>
-    <label class="count">
-      <span>{m.food_portions_count()}</span>
-      <input type="text" inputmode="decimal" autocomplete="off" bind:value={count} oninput={recount} />
-    </label>
   {/if}
 
-  <label>
-    <span>{m.food_amount()}</span>
-    <input type="text" inputmode="decimal" autocomplete="off" required bind:value={amount} />
-  </label>
-  {#if preview}
-    <p>
-      <strong>{kcal(preview.kcal)}</strong>
-      <span class="muted">
-        · {m.macro_protein()} {gramsLabel(preview.protein)} · {m.macro_carbs()} {gramsLabel(preview.carbs)} · {m.macro_fat()}
-        {gramsLabel(preview.fat)}</span
-      >
-    </p>
+  {@render children?.()}
+
+  <button class="button" type="submit" disabled={busy || !grams}>{submitLabel}</button>
+
+  {#if food.atwater?.warn}
+    <p class="notice small" role="status">{m.food_atwater_warning({ declared: decimal(food.per100.kcal), expected: decimal(food.atwater.expectedKcal) })}</p>
   {/if}
-  <button class="button" type="submit" disabled={busy || !preview}>{m.action_add()}</button>
   {#if food.source === 'off'}<p class="muted small">{m.off_attribution()}</p>{/if}
 </form>
 
 <style>
-  .panel {
+  form {
     display: grid;
-    gap: var(--sp-3);
+    gap: var(--sp-4);
   }
-  label {
-    display: grid;
-    gap: var(--sp-1);
-  }
-  .chips {
+  .total {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-3) var(--sp-5);
+  }
+  dl {
+    display: flex;
+    gap: var(--sp-4);
+  }
+  dt::before {
+    content: '';
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-inline-end: var(--sp-1);
+    border-radius: 50%;
+    background: var(--hue);
+  }
+  dd {
+    font-size: 1.25rem;
+  }
+  .protein {
+    --hue: var(--protein);
+  }
+  .carbs {
+    --hue: var(--carbs);
+  }
+  .fat {
+    --hue: var(--fat);
+  }
+  .quantity {
+    display: grid;
+    gap: var(--sp-1);
+    text-align: center;
+  }
+  .stepper {
+    display: flex;
     gap: var(--sp-2);
   }
-  .chip {
-    padding: var(--sp-1) var(--sp-3);
-    border: 1px solid var(--rule);
-    border-radius: 999px;
-    background: var(--surface);
-    color: var(--text);
-    font: inherit;
-    font-size: 0.9rem;
-    cursor: pointer;
+  .stepper .button {
+    width: 56px;
+    min-height: 56px;
   }
-  .chip.active {
-    border-color: var(--accent);
-    color: var(--accent);
-  }
-  .small {
-    font-size: 0.8rem;
-  }
-  .count input {
-    max-width: 6em;
+  .stepper input {
+    flex: 1;
+    font-size: 1.75rem;
+    text-align: center;
   }
 </style>

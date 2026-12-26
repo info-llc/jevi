@@ -23,6 +23,8 @@ export interface RunnerDecision {
 /** el destino de la decisión solo si cabe en la política 'runner' de este origen (null = no navegar) */
 export const runnerRedirect = (redirectTo: string): string | null => safeRedirectTarget(redirectTo, REDIRECT_POLICY.runner, location.origin);
 
+// lo que ofrece elegir el selector de fotos
+export const PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp,image/heic,image/heif';
 const PHOTO_TYPE = 'image/jpeg';
 const PHOTO_QUALITY = 0.85;
 

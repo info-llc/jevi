@@ -1,7 +1,7 @@
 // cliente tipado de la api de jevi sobre el transporte compartido de @platform/ui
 import { error } from '@sveltejs/kit';
 import { ApiError, createHttp } from '@platform/ui/http';
-import { CONSENT_ERROR, DEMO_PATHS, HEVY_WORKOUTS_QUERY, MEAL_PHOTO_FIELD, WEEKLY_QUERY, WORKOUT_EVALUATIONS_QUERY, type MealPhotoEstimateFields } from '@jevi/contracts';
+import { CONSENT_ERROR, DEMO_PATHS, FOOD_SEARCH_QUERY, HEVY_WORKOUTS_QUERY, MEAL_PHOTO_FIELD, WEEKLY_QUERY, WORKOUT_EVALUATIONS_QUERY, type MealPhotoEstimateFields } from '@jevi/contracts';
 import { HTTP_NOT_FOUND } from '$lib/constants';
 import { OAUTH_DECISION_PATH, OAUTH_REQUEST_PATH } from '$lib/paths';
 import type { RunnerConsentDetail, RunnerDecision } from '$lib/runner';
@@ -29,7 +29,9 @@ import type {
   MealEstimateRequest,
   MealEstimatesResponse,
   MealEstimateView,
+  MealItemPatch,
   MealItemView,
+  MealSlot,
   MealTextResponse,
   MeResponse,
   PrefsPatch,
@@ -87,7 +89,8 @@ export const api = {
   hevyWorkout: (id: string) => get<HevyWorkoutsResponse>(`/api/hevy/workouts?${new URLSearchParams({ [HEVY_WORKOUTS_QUERY.id]: id })}`),
   disconnectHevy: () => post<void>('/api/hevy/disconnect'),
   // lo que identifica un alimento va en la query: el access log de la api registra el path
-  searchFoods: (q: string) => get<FoodSearchResponse>(`/api/foods/search?${query({ q })}`),
+  // con `slot`, la búsqueda para registrar en esa comida
+  searchFoods: (q: string, slot?: MealSlot) => get<FoodSearchResponse>(`/api/foods/search?${query({ [FOOD_SEARCH_QUERY.q]: q, ...(slot && { [FOOD_SEARCH_QUERY.slot]: slot }) })}`),
   food: (ref: FoodRef) => get<FoodDetail>(`/api/foods/item?${query({ ref })}`),
   barcode: (ean: string) => get<BarcodeResponse>(`/api/foods/barcode?${query({ ean })}`),
   createUserFood: (food: UserFoodInput) => post<UserFood>('/api/foods/mine', food),
@@ -104,7 +107,7 @@ export const api = {
   saveMeal: (request: SavedMealCreateRequest) => post<SavedMeal>('/api/saved-meals', request),
   deleteSavedMeal: (id: number) => del<void>(`/api/saved-meals/${id}`),
   logSavedMeal: (id: number, request: SavedMealLogRequest) => post<DayLogResponse>(`/api/saved-meals/${id}/log`, request),
-  setItemGrams: (id: number, grams: number) => patch<MealItemView>(`/api/meal-items/${id}`, { grams }),
+  updateItem: (id: number, change: MealItemPatch) => patch<MealItemView>(`/api/meal-items/${id}`, change),
   removeItem: (id: number) => del<void>(`/api/meal-items/${id}`),
   weights: () => get<WeightsResponse>('/api/weights'),
   setWeight: (date: string, weight: WeightRequest) => put<void>(`/api/weights/${date}`, weight),
