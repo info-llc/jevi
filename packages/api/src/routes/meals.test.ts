@@ -135,3 +135,26 @@ test('corregir gramos escala la foto; borrar la última línea borra la comida; 
   assert.deepEqual((await day(token)).meals, []);
   assert.equal((await day(other.token)).status, 'unlogged');
 });
+
+test('pasar una línea a otra comida del día: se queda con su foto, la comida vacía se borra y lo ajeno no se toca', async () => {
+  const { token } = testUser('meals-move');
+  const other = testUser('meals-move-other');
+  await send(token, 'POST', '/api/meals', { localDate: DAY, slot: 'breakfast', items: [{ ref: FIXTURE_FOODS.banana, grams: 100, basis: 'grams' }, manual('Zumo', 90)] });
+  const [banana, juice] = (await day(token)).meals[0]!.items;
+  const patch = (who: string, id: number, body: unknown) => send(who, 'PATCH', `/api/meal-items/${id}`, body);
+  const bySlot = async () => (await day(token)).meals.map((meal) => [meal.slot, meal.items.map((item) => item.name)]);
+
+  assert.equal((await patch(other.token, banana!.id, { slot: 'dinner' })).status, 404);
+  assert.equal((await patch(token, banana!.id, {})).status, 400);
+  assert.equal((await patch(token, banana!.id, { slot: 'brunch' })).status, 400);
+
+  assert.equal((await patch(token, juice!.id, { slot: 'snack' })).status, 200, 'una manual también se mueve');
+  assert.deepEqual(await bySlot(), [['breakfast', ['Banana, pulp, raw']], ['snack', ['Zumo']]]);
+  const moved = (await (await patch(token, banana!.id, { slot: 'snack', grams: 200 })).json()) as MealItemView;
+  assert.equal(moved.id, banana!.id);
+  close(moved.nutrients.kcal, 181);
+  assert.deepEqual(await bySlot(), [['snack', ['Zumo']], ['snack', ['Banana, pulp, raw']]]);
+  close((await day(token)).totals.kcal, 181 + 90);
+  assert.equal((await patch(token, banana!.id, { slot: 'dinner', grams: 5000 })).status, 422);
+  assert.deepEqual((await bySlot()).map(([slot]) => slot), ['snack', 'snack'], 'ni gramos ni comida a medias');
+});

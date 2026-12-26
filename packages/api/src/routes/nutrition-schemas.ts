@@ -29,6 +29,9 @@ export const idSchema = z
 // ?limit= entero de 1 al máximo; ausente o inválido, el de por defecto (en sqlite un LIMIT negativo no limita)
 export const searchLimitSchema = z.coerce.number().int().min(1).max(FOOD_SEARCH_LIMIT.max).catch(FOOD_SEARCH_LIMIT.default);
 
+// ?slot= ausente o inválido: sin comida
+export const searchSlotSchema = z.enum(MEAL_SLOTS).optional().catch(undefined);
+
 export const gtinSchema = z
   .string()
   .refine((value) => normalizeGtin(value) !== null)
@@ -69,7 +72,10 @@ export const mealSchema = z
   })
   .strict();
 
-export const mealItemPatchSchema = z.object({ grams: gramsSchema }).strict();
+export const mealItemPatchSchema = z
+  .object({ grams: gramsSchema.optional(), slot: z.enum(MEAL_SLOTS).optional() })
+  .strict()
+  .refine((patch) => patch.grams !== undefined || patch.slot !== undefined);
 
 const libraryName = z.string().trim().min(1).max(MEAL_LIBRARY_LIMITS.nameChars);
 const libraryGrams = z.number().finite().min(MEAL_LIBRARY_LIMITS.minGrams).max(MEAL_LIBRARY_LIMITS.maxCookedWeightG);

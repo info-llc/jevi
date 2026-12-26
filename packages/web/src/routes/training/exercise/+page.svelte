@@ -127,13 +127,6 @@
     justify-self: start;
     text-decoration: none;
   }
-  .dashboard,
-  .column {
-    display: grid;
-    align-content: start;
-    gap: var(--sp-4);
-    min-width: 0;
-  }
   dl {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -222,10 +215,5 @@
   abbr {
     color: var(--muted);
     text-decoration: none;
-  }
-  @media (min-width: 900px) {
-    .dashboard {
-      grid-template-columns: 1fr 1fr;
-    }
   }
 </style>

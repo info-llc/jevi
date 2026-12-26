@@ -15,11 +15,13 @@ import {
   type FoodDetail,
   type FoodHit,
   type FoodRef,
+  type FoodSearchHit,
   type Locale,
+  type MealSlot,
   type UserFood,
 } from '@jevi/contracts';
 import { findReferenceFoodByAlias, getReferenceFood, searchReferenceFoods, type ReferenceFood } from '../queries/foods.js';
-import { listLastLoggedFoods } from '../queries/meals.js';
+import { lastAmounts, listLastLoggedFoods, listRecentFoodsFor } from '../queries/meals.js';
 import { getOffProduct, hasSeenOffProduct, markOffSeen } from '../queries/off.js';
 import { findRecipeByKey, getRecipe, searchRecipes, type RecipeWithItems } from '../queries/recipes.js';
 import { findUserFoodByEan, findUserFoodByKey, getUserFood, searchUserFoods } from '../queries/user-foods.js';
@@ -96,6 +98,17 @@ export function searchFoods(userId: number, query: string, locale: Locale, limit
     ...listLastLoggedFoods(userId, limit, { terms, source: 'off' }).map(loggedHit),
   ];
   return hits.filter((hit, i) => hits.findIndex((other) => other.ref === hit.ref) === i).slice(0, limit);
+}
+
+/** la búsqueda para registrar en una comida: cada alimento con lo que el titular registró de él la última vez; sin
+ *  consulta, primero lo que suele tomar en ella, con los gramos de entonces */
+export function searchFoodsToLog(userId: number, query: string, locale: Locale, limit: number, slot?: MealSlot): FoodSearchHit[] {
+  if (slot && !searchTerms(query).length) {
+    return listRecentFoodsFor(userId, slot, limit).map((item) => ({ ...loggedHit(item), last: { grams: item.grams!, basis: item.basis } }));
+  }
+  const hits = searchFoods(userId, query, locale, limit);
+  const last = lastAmounts(userId, hits.map((hit) => hit.ref));
+  return hits.map((hit) => ({ ...hit, last: last.get(hit.ref) ?? null }));
 }
 
 /** el alimento cuyo nombre es exactamente lo tecleado (en cualquier orden, sin acentos ni palabras vacías): uno

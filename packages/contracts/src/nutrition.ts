@@ -141,9 +141,23 @@ export interface FoodDetail extends FoodHit {
   ean: string | null;
 }
 
+// la última vez que el titular registró un alimento: cuánto y cómo (para repetirlo con un toque)
+export interface LoggedAmount {
+  grams: number;
+  basis: MealItemBasis;
+}
+
+export interface FoodSearchHit extends FoodHit {
+  last: LoggedAmount | null;
+}
+
+// ?slot=: la comida que se registra; sin consulta, primero lo que el titular toma en ella y con esos gramos
+export const FOOD_SEARCH_QUERY = { q: 'q', slot: 'slot', limit: 'limit' } as const;
+export const FOOD_QUERY_MAX_LENGTH = 100;
+
 export interface FoodSearchResponse {
   // sin consulta: lo último que registró el titular
-  results: FoodHit[];
+  results: FoodSearchHit[];
 }
 
 // códigos de error de la api de comida (cuerpo { error }) que la web distingue
@@ -220,6 +234,8 @@ export interface DayCompletenessRequest {
   completeness: DayCompleteness;
 }
 
+// al menos uno de los dos
 export interface MealItemPatch {
-  grams: number;
+  grams?: number;
+  slot?: MealSlot;
 }

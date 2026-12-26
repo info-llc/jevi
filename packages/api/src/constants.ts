@@ -16,7 +16,7 @@ import {
   type Goal,
 } from '@jevi/contracts';
 
-export const VERSION = '26w52e';
+export const VERSION = '26w52f';
 export const APP_NAME = 'jevi';
 
 // cookies __Host-: solo https, path / y sin domain, así ningún subdominio hermano de *.mier.info las planta
@@ -168,7 +168,6 @@ export const APP_HOMEPAGE = 'https://jevi.mier.info';
 
 // búsqueda de alimentos
 export const FOOD_SEARCH_LIMIT = { default: 25, max: 50 } as const;
-export const FOOD_QUERY_MAX_LENGTH = 100;
 export const FOOD_NAME_MAX_LENGTH = 120;
 export const MAX_MEAL_ITEMS = 30;
 export const MAX_ITEM_GRAMS = 5_000;

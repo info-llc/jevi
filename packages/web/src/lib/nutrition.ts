@@ -3,6 +3,7 @@
 import { localDate, type DayStatus, type FoodSource, type ItemSource, type MealSlot, type Nutrients, type WeightSource } from '@jevi/contracts';
 import { m } from '$lib/paraglide/messages';
 import { getLocale } from '$lib/i18n';
+import { DATE_PARAM, FOOD_PATH } from '$lib/paths';
 
 // hasta esa hora (exclusiva) toca esa comida; después de la cena, entre horas
 const SLOT_UNTIL_HOUR: readonly [number, MealSlot][] = [
@@ -20,6 +21,9 @@ export const today = (): string => localDate(Date.now(), browserTimeZone());
 /** el día local de un instante, y el instante en que empieza un día local */
 export const dateOfStart = (ms: number): string => localDate(ms, browserTimeZone());
 export const localMidnight = (date: string): number => new Date(`${date}T00:00`).getTime();
+
+/** la página de un día */
+export const dayHref = (date: string): string => (date === today() ? FOOD_PATH : `${FOOD_PATH}?${DATE_PARAM}=${date}`);
 
 export const defaultSlot = (hour = new Date().getHours()): MealSlot => SLOT_UNTIL_HOUR.find(([until]) => hour < until)?.[1] ?? 'snack';
 

@@ -57,6 +57,24 @@ test('búsqueda: propios, luego ciqual (alias es sin acentos) y luego usda; sin 
   assert.equal((await get(token, `/api/foods/search?q=${'x'.repeat(101)}`)).status, 400);
 });
 
+test('para registrar: sin consulta, primero lo que se toma en esa comida con sus gramos de entonces; con ella, lo de la última vez', async () => {
+  const { token } = testUser('search-slot');
+  const other = testUser('search-slot-other');
+  const log = (slot: string, ref: string, grams: number) => send(token, 'POST', '/api/meals', { localDate: '2026-12-18', slot, items: [{ ref, grams, basis: 'grams' }] });
+  await log('breakfast', FIXTURE_FOODS.banana, 90);
+  await log('lunch', FIXTURE_FOODS.chicken, 200);
+  await log('snack', FIXTURE_FOODS.banana, 240);
+  const recent = async (who: string, query: string) =>
+    ((await (await get(who, `/api/foods/search?${query}`)).json()) as FoodSearchResponse).results.map((hit) => [hit.ref, hit.last?.grams ?? null]);
+
+  assert.deepEqual(await recent(token, 'slot=breakfast'), [[FIXTURE_FOODS.banana, 90], [FIXTURE_FOODS.chicken, 200]]);
+  assert.deepEqual(await recent(token, 'slot=lunch'), [[FIXTURE_FOODS.chicken, 200], [FIXTURE_FOODS.banana, 240]]);
+  assert.deepEqual(await recent(token, 'slot=brunch'), [[FIXTURE_FOODS.banana, 240], [FIXTURE_FOODS.chicken, 200]], 'una comida que no existe: lo último');
+  assert.deepEqual(await recent(token, 'q=chicken%20breast&slot=breakfast'), [[FIXTURE_FOODS.chicken, 200], [FIXTURE_FOODS.usdaChicken, null]]);
+  assert.deepEqual(await recent(other.token, 'slot=breakfast'), []);
+  assert.deepEqual((await recent(other.token, 'q=banana'))[0], [FIXTURE_FOODS.banana, null], 'lo de otro titular no se ve');
+});
+
 test('el inglés del titular muestra el alias en o el nombre de la fuente', async () => {
   const { token } = testUser('search-en');
   await send(token, 'PATCH', '/api/me', { locale: 'en' });

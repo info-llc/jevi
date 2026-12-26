@@ -6,7 +6,7 @@
   import type { MealEstimateConfirm, MealEstimateView, MealProposal } from '@jevi/contracts';
   import { m } from '$lib/paraglide/messages';
   import { aiLabel, BASIS_LABELS, WARNING_LABELS } from '$lib/agent';
-  import { grams as gramsLabel, kcal, parseAmount } from '$lib/nutrition';
+  import { decimal, grams as gramsLabel, kcal, parseAmount } from '$lib/nutrition';
 
   let {
     estimate,
@@ -36,17 +36,19 @@
 <ul class="items">
   {#each proposal.items as item, i (i)}
     <li>
-      <label class="check">
-        <input type="checkbox" bind:checked={lines[i]!.keep} disabled={readonly} />
-        <span>
-          {item.name}{#if item.brand}<span class="muted"> · {item.brand}</span>{/if}
-          {#if item.implicit}<span class="badge neutral">{m.estimate_implicit()}</span>{/if}
-        </span>
-      </label>
+      <div class="row">
+        <label class="check">
+          <input type="checkbox" bind:checked={lines[i]!.keep} disabled={readonly} />
+          <span>
+            {item.name}{#if item.brand}<span class="muted"> · {item.brand}</span>{/if}
+            {#if item.implicit}<span class="badge neutral">{m.estimate_implicit()}</span>{/if}
+          </span>
+        </label>
+        <span class="num">{kcal(lineKcal(i))}</span>
+      </div>
       <div class="row">
         <input type="text" inputmode="decimal" aria-label={m.food_amount()} bind:value={lines[i]!.grams} disabled={readonly || !lines[i]!.keep} />
-        <span class="muted small">{BASIS_LABELS[item.basis]()} · {gramsLabel(item.grams.low)}–{gramsLabel(item.grams.high)}</span>
-        <span class="amount">{kcal(lineKcal(i))}</span>
+        <span class="muted small">g · {BASIS_LABELS[item.basis]()} · {decimal(item.grams.low)}–{gramsLabel(item.grams.high)}</span>
       </div>
     </li>
   {/each}
@@ -71,22 +73,25 @@
     display: grid;
     gap: var(--sp-2);
   }
+  .items li + li {
+    padding-top: var(--sp-3);
+    border-top: 1px solid var(--rule);
+  }
   .row,
   .check {
     display: flex;
-    flex-wrap: wrap;
     gap: var(--sp-2);
     align-items: center;
   }
-  .row input {
-    width: auto;
-    max-width: 7em;
+  .check {
+    flex: 1;
   }
-  .amount {
-    margin-left: auto;
+  .row > .num {
+    font-size: 1.25rem;
     white-space: nowrap;
   }
-  .small {
-    font-size: 0.85rem;
+  .row > input {
+    flex: 0 0 5.5em;
+    width: auto;
   }
 </style>

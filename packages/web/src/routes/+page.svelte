@@ -54,9 +54,7 @@
       {#if data.savedMeals.length && !data.readonly}
         <section class="card">
           <h2>{m.saved_meals_title()}</h2>
-          {#key data.savedMeals}
-            <SavedMeals meals={data.savedMeals.slice(0, QUICK_SAVED_MEALS)} date={data.day.date} onLogged={() => invalidate(DAY_DEPENDENCY)} />
-          {/key}
+          <SavedMeals meals={data.savedMeals.slice(0, QUICK_SAVED_MEALS)} date={data.day.date} onLogged={() => invalidate(DAY_DEPENDENCY)} />
         </section>
       {/if}
     </div>
@@ -69,17 +67,5 @@
 <style>
   header p::first-letter {
     text-transform: uppercase;
-  }
-  .dashboard,
-  .column {
-    display: grid;
-    align-content: start;
-    gap: var(--sp-4);
-    min-width: 0;
-  }
-  @media (min-width: 900px) {
-    .dashboard {
-      grid-template-columns: 1fr 1fr;
-    }
   }
 </style>

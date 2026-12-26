@@ -1,7 +1,7 @@
 // registro de comidas por titular: comidas y sus líneas (con la foto de nutrientes), la completitud declarada de cada
 // día y lo último registrado (recientes y productos de off ya usados, para la búsqueda)
 import { and, asc, desc, eq, gt, inArray, isNotNull, max, sql } from 'drizzle-orm';
-import { CONFIRMED_MEAL, MAX_ITEM_KCAL, pickNutrients, scaleNutrients, type DayCompleteness, type FoodRef, type ItemSource, type MealItemBasis, type MealSlot, type Nutrients } from '@jevi/contracts';
+import { CONFIRMED_MEAL, MAX_ITEM_KCAL, pickNutrients, scaleNutrients, type DayCompleteness, type FoodRef, type ItemSource, type LoggedAmount, type MealItemBasis, type MealItemPatch, type MealSlot, type Nutrients } from '@jevi/contracts';
 import { getDb } from '../db/connection.js';
 import { dayLog, meal, mealItem, type MealItemRow } from '../db/schema.js';
 
@@ -77,24 +77,48 @@ export const setDayCompleteness = (userId: number, localDate: string, completene
 // la línea escalada pasaría de MAX_ITEM_KCAL, como al registrarla
 export class TooMuchEnergyError extends Error {}
 
+type Tx = Parameters<Parameters<ReturnType<typeof getDb>['transaction']>[0]>[0];
+
+// la comida que se queda sin líneas se borra
+function dropEmptyMeal(userId: number, mealId: number, tx: Tx): void {
+  const left = tx
+    .select({ id: mealItem.id })
+    .from(mealItem)
+    .where(and(eq(mealItem.userId, userId), eq(mealItem.mealId, mealId)))
+    .get();
+  if (!left) tx.delete(meal).where(and(eq(meal.userId, userId), eq(meal.id, mealId))).run();
+}
+
 // los nutrientes de la línea escalan con los gramos (la foto no se recalcula desde el alimento, que pudo cambiar).
-// null si no es del titular o no tiene gramos (las manuales)
-export const updateMealItemGrams = (userId: number, id: number, grams: number): MealItemRow | null =>
+function scaledTo(item: MealItemRow, grams: number): (Nutrients & { grams: number }) | null {
+  if (!item.grams) return null;
+  const nutrients = scaleNutrients(pickNutrients(item), grams / item.grams);
+  if (nutrients.kcal > MAX_ITEM_KCAL) throw new TooMuchEnergyError();
+  return { grams, ...nutrients };
+}
+
+// corrige los gramos de una línea y la pasa a otra comida del mismo día (a una propia, con su hora). null si no es del
+// titular o se piden gramos de una que no tiene (las manuales)
+export const updateMealItem = (userId: number, id: number, { grams, slot }: MealItemPatch): MealItemRow | null =>
   getDb().transaction((tx) => {
-    const item = tx
-      .select()
+    const found = tx
+      .select({ item: mealItem, meal })
       .from(mealItem)
-      .where(and(eq(mealItem.userId, userId), eq(mealItem.id, id)))
+      .innerJoin(meal, eq(meal.id, mealItem.mealId))
+      .where(and(eq(mealItem.userId, userId), eq(meal.userId, userId), eq(mealItem.id, id)))
       .get();
-    if (!item?.grams) return null;
-    const nutrients = scaleNutrients(pickNutrients(item), grams / item.grams);
-    if (nutrients.kcal > MAX_ITEM_KCAL) throw new TooMuchEnergyError();
-    return tx
+    const scaled = found && grams !== undefined ? scaledTo(found.item, grams) : {};
+    if (!found || !scaled) return null;
+    const { localDate, eatenAt, status, createdAt } = found.meal;
+    const moved = slot && slot !== found.meal.slot ? tx.insert(meal).values({ userId, localDate, slot, eatenAt, status, createdAt }).returning({ mealId: meal.id }).get() : {};
+    const item = tx
       .update(mealItem)
-      .set({ grams, ...nutrients })
+      .set({ mealId: found.item.mealId, ...scaled, ...moved })
       .where(and(eq(mealItem.userId, userId), eq(mealItem.id, id)))
       .returning()
       .get();
+    dropEmptyMeal(userId, found.item.mealId, tx);
+    return item;
   });
 
 // borra la línea y, si era la última, su comida
@@ -106,12 +130,7 @@ export const deleteMealItem = (userId: number, id: number): boolean =>
       .returning({ mealId: mealItem.mealId })
       .get();
     if (!removed) return false;
-    const left = tx
-      .select({ id: mealItem.id })
-      .from(mealItem)
-      .where(and(eq(mealItem.userId, userId), eq(mealItem.mealId, removed.mealId)))
-      .get();
-    if (!left) tx.delete(meal).where(and(eq(meal.userId, userId), eq(meal.id, removed.mealId))).run();
+    dropEmptyMeal(userId, removed.mealId, tx);
     return true;
   });
 
@@ -155,4 +174,43 @@ export function listLastLoggedFoods(userId: number, limit: number, { terms = [],
     .orderBy(desc(mealItem.id))
     .limit(limit)
     .all();
+}
+
+// lo último registrado de cada alimento, primero los que el titular toma en esa comida (y de esos, la última vez en ella)
+export function listRecentFoodsFor(userId: number, slot: MealSlot, limit: number): MealItemRow[] {
+  const inSlot = sql<number | null>`max(case when ${meal.slot} = ${slot} then ${mealItem.id} end)`;
+  const latest = sql<number>`coalesce(${inSlot}, ${max(mealItem.id)})`;
+  const ids = getDb()
+    .select({ id: latest })
+    .from(mealItem)
+    .innerJoin(meal, eq(meal.id, mealItem.mealId))
+    .where(and(eq(mealItem.userId, userId), eq(meal.userId, userId), isNotNull(mealItem.foodRef), gt(mealItem.grams, 0)))
+    .groupBy(mealItem.foodRef)
+    .orderBy(sql`${inSlot} is null`, desc(latest))
+    .limit(limit)
+    .all()
+    .map(({ id }) => id);
+  const items = getDb()
+    .select()
+    .from(mealItem)
+    .where(and(eq(mealItem.userId, userId), inArray(mealItem.id, ids)))
+    .all();
+  const byId = new Map(items.map((item) => [item.id, item]));
+  return ids.map((id) => byId.get(id)!);
+}
+
+/** cuánto registró el titular la última vez de cada uno de esos alimentos */
+export function lastAmounts(userId: number, refs: readonly FoodRef[]): Map<string, LoggedAmount> {
+  if (!refs.length) return new Map();
+  const latest = getDb()
+    .select({ id: max(mealItem.id) })
+    .from(mealItem)
+    .where(and(eq(mealItem.userId, userId), inArray(mealItem.foodRef, [...refs]), gt(mealItem.grams, 0)))
+    .groupBy(mealItem.foodRef);
+  const rows = getDb()
+    .select({ ref: mealItem.foodRef, grams: mealItem.grams, basis: mealItem.basis })
+    .from(mealItem)
+    .where(and(eq(mealItem.userId, userId), inArray(mealItem.id, latest)))
+    .all();
+  return new Map(rows.map(({ ref, grams, basis }) => [ref!, { grams: grams!, basis }]));
 }

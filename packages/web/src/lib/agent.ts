@@ -1,6 +1,6 @@
 // utilidades de la ui de agentes: textos de error, nombres de proveedor, la etiqueta «generado por ia», el sondeo
 // mientras el ordenador del titular trabaja y los pasos de su feed en vivo
-import type { AgentError, AiLabel, MealGramBasis, MealProposalWarning } from '@jevi/contracts';
+import type { AgentError, AgentStatusResponse, AiLabel, MealGramBasis, MealProposalWarning } from '@jevi/contracts';
 import { m } from '$lib/paraglide/messages';
 
 // mientras algo espera al ordenador del titular (una estimación, el ping, una máquina nueva)
@@ -37,6 +37,9 @@ export function poll(task: () => Promise<number | null>, firstMs = 0): () => voi
     document.removeEventListener('visibilitychange', resume);
   };
 }
+
+/** el agente puede estimar ya: consentimiento de ia y un ordenador confirmado */
+export const canEstimate = (agent: AgentStatusResponse | null): boolean => !!agent?.aiConsent && agent.machines.some((machine) => machine.confirmed);
 
 export const AGENT_ERROR_TEXT: Record<AgentError, () => string> = {
   ai_consent: m.agent_error_ai_consent,

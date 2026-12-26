@@ -1,83 +1,80 @@
 <script lang="ts">
-  // /food: el día con navegación por fechas, totales y estado (el titular lo declara completo o parcial), comidas por
-  // franja con sus líneas (cambiar gramos, quitar) y guardarlas para repetirlas, el alta de alimentos, el enlace a
-  // las recetas y, con un runner, la estimación con ia; sin consentimiento de salud, el que lo pide
+  // /food: el día con navegación por fechas, lo que queda para los objetivos, las estimaciones de ia por revisar y sus
+  // cuatro comidas, cada una con su + (abre el alta en ella), sus líneas (tocar una la corrige) y guardarla para
+  // repetirla; el titular declara el día completo o parcial. sin consentimiento de salud, el que lo pide
   import { goto, invalidate } from '$app/navigation';
-  import { page } from '$app/state';
+  import CalendarCheck from '@lucide/svelte/icons/calendar-check';
+  import ChefHat from '@lucide/svelte/icons/chef-hat';
+  import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import Plus from '@lucide/svelte/icons/plus';
+  import X from '@lucide/svelte/icons/x';
   import {
     addDays,
-    MAX_ITEM_KCAL,
     MEAL_LIBRARY_ERRORS,
     MEAL_LIBRARY_LIMITS,
     MEAL_SLOTS,
-    NUTRITION_ERRORS,
+    sumNutrients,
     type DayCompleteness,
+    type FoodDetail,
     type MealItemView,
     type MealSlot,
   } from '@jevi/contracts';
   import { m } from '$lib/paraglide/messages';
   import { api, apiErrorCode } from '$lib/api';
   import { getLocale } from '$lib/i18n';
-  import { ADD_PARAM, DATE_PARAM, DAY_DEPENDENCY, FOOD_PATH, RECIPES_PATH } from '$lib/paths';
-  import { grams as gramsLabel, kcal, parseAmount, SLOT_LABELS, SOURCE_LABELS, today } from '$lib/nutrition';
-  import AddFood from '$lib/components/food/AddFood.svelte';
-  import DayTotals from '$lib/components/food/DayTotals.svelte';
+  import { addFoodHref, DAY_DEPENDENCY, RECIPES_PATH, REVIEWS_PATH } from '$lib/paths';
+  import { dayHref, grams as gramsLabel, integer, kcal, SLOT_LABELS, STATUS_LABELS, today } from '$lib/nutrition';
+  import EditItem from '$lib/components/food/EditItem.svelte';
   import MealEstimates from '$lib/components/food/MealEstimates.svelte';
+  import FuelSummary from '$lib/components/FuelSummary.svelte';
   import HealthConsent from '$lib/components/HealthConsent.svelte';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
 
-  const DAY_FORMAT: Intl.DateTimeFormatOptions = { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' };
-  const dayFormat = new Intl.DateTimeFormat(getLocale(), DAY_FORMAT);
+  const SEPARATOR = ' · ';
+  const dayFormat = new Intl.DateTimeFormat(getLocale(), { weekday: 'short', day: 'numeric', month: 'long', timeZone: 'UTC' });
 
-  let adding = $state(page.url.searchParams.has(ADD_PARAM));
-  let editing = $state<{ id: number; amount: string } | null>(null);
+  let editing = $state.raw<{ item: MealItemView; slot: MealSlot; food: FoodDetail | null } | null>(null);
   let busy = $state(false);
   let failure = $state<string | null>(null);
   let saving = $state<{ slot: MealSlot; name: string } | null>(null);
   let saveNotice = $state<string | null>(null);
 
   const day = $derived(data.day);
-  // el agente puede estimar ya: consentimiento de ia y un ordenador confirmado
-  const agentReady = $derived(!!data.agent?.aiConsent && !!data.agent.machines.some((machine) => machine.confirmed));
   const isToday = $derived(day?.date === today());
+  // en solo lectura, solo las que tienen algo
   const slots = $derived(
     MEAL_SLOTS.map((slot) => {
       const items = (day?.meals ?? []).filter((meal) => meal.slot === slot).flatMap((meal) => meal.items);
-      return { slot, items, kcal: items.reduce((sum, item) => sum + item.nutrients.kcal, 0) };
-    }).filter((group) => group.items.length),
+      return { slot, items, totals: sumNutrients(items.map((item) => item.nutrients)) };
+    }).filter((group) => group.items.length || !data.readonly),
   );
+  const macros = ({ protein, carbs, fat }: { protein: number; carbs: number; fat: number }): string =>
+    [`${m.macro_protein()} ${gramsLabel(Math.round(protein))}`, `${m.macro_carbs()} ${gramsLabel(Math.round(carbs))}`, `${m.macro_fat()} ${gramsLabel(Math.round(fat))}`].join(SEPARATOR);
+  const describe = (item: MealItemView): string => [item.grams === null ? m.source_manual() : gramsLabel(item.grams), item.brand].filter(Boolean).join(SEPARATOR);
 
-  const show = (date: string) => goto(date === today() ? FOOD_PATH : `${FOOD_PATH}?${DATE_PARAM}=${date}`, { keepFocus: true, noScroll: true });
+  const show = (date: string) => goto(dayHref(date), { keepFocus: true, noScroll: true });
 
-  async function run(what: string, task: () => Promise<unknown>) {
+  // sus raciones llegan antes que la hoja; sin ellas (el alimento ya no existe), solo gramos
+  async function edit(item: MealItemView, slot: MealSlot) {
+    const food = item.ref && item.grams !== null ? await api.food(item.ref).catch(() => null) : null;
+    editing = { item, slot, food };
+  }
+
+  async function setCompleteness(date: string, completeness: DayCompleteness) {
     busy = true;
     failure = null;
     try {
-      await task();
+      await api.setCompleteness(date, completeness);
       await invalidate(DAY_DEPENDENCY);
     } catch (err) {
-      if (apiErrorCode(err) === NUTRITION_ERRORS.tooMuchEnergy) failure = m.food_too_much_energy({ max: MAX_ITEM_KCAL });
-      else {
-        console.error(`[food] ${what} fallido:`, err);
-        failure = m.error_generic();
-      }
+      console.error('[food] estado del día fallido:', err);
+      failure = m.error_generic();
     } finally {
       busy = false;
     }
-  }
-
-  const setCompleteness = (date: string, completeness: DayCompleteness) => run('estado del día', () => api.setCompleteness(date, completeness));
-
-  function saveGrams(item: MealItemView, event: SubmitEvent) {
-    event.preventDefault();
-    const value = parseAmount(editing?.amount);
-    if (!value || value <= 0) return;
-    void run('cambio de gramos', async () => {
-      await api.setItemGrams(item.id, value);
-      editing = null;
-    });
   }
 
   async function saveMeal(event: SubmitEvent) {
@@ -102,171 +99,201 @@
       busy = false;
     }
   }
-
-  async function added() {
-    adding = false;
-    await invalidate(DAY_DEPENDENCY);
-  }
 </script>
 
 <svelte:head><title>{m.tab_food()} · {m.app_name()}</title></svelte:head>
 
-<h1>{m.tab_food()}</h1>
+<header>
+  <h1>{m.tab_food()}</h1>
+  {#if day}<a class="button secondary" href={RECIPES_PATH}><ChefHat size={18} aria-hidden="true" />{m.recipes_title()}</a>{/if}
+</header>
 
 {#if day}
-  <nav class="daynav">
-    <button type="button" class="button secondary" aria-label={m.day_prev()} onclick={() => show(addDays(day.date, -1))}>‹</button>
+  <nav aria-label={m.day_nav()}>
+    <button type="button" class="button secondary icon" aria-label={m.day_prev()} onclick={() => show(addDays(day.date, -1))}><ChevronLeft size={22} aria-hidden="true" /></button>
     <strong>{dayFormat.format(Date.parse(`${day.date}T00:00:00Z`))}</strong>
-    <button type="button" class="button secondary" aria-label={m.day_next()} onclick={() => show(addDays(day.date, 1))}>›</button>
-    {#if !isToday}<button type="button" class="button secondary" onclick={() => show(today())}>{m.day_today()}</button>{/if}
+    <button type="button" class="button secondary icon" disabled={isToday} aria-label={m.day_today()} onclick={() => show(today())}><CalendarCheck size={20} aria-hidden="true" /></button>
+    <button type="button" class="button secondary icon" aria-label={m.day_next()} onclick={() => show(addDays(day.date, 1))}><ChevronRight size={22} aria-hidden="true" /></button>
   </nav>
 
-  <section class="card">
-    <DayTotals {day} />
-    {#if !data.readonly && day.status !== 'unlogged'}
-      {#if day.status === 'complete'}
-        <button type="button" class="button secondary" disabled={busy} onclick={() => setCompleteness(day.date, 'partial')}>{m.day_mark_partial()}</button>
-      {:else}
-        <button type="button" class="button secondary" disabled={busy} onclick={() => setCompleteness(day.date, 'complete')}>{m.day_mark_complete()}</button>
-      {/if}
-    {/if}
-  </section>
-
-  {#if data.readonly}
-    <p class="muted">{m.settings_readonly()}</p>
-  {:else if adding}
-    <AddFood date={day.date} onDone={added} onCancel={() => (adding = false)} />
-  {:else}
-    <div class="row">
-      <button type="button" class="button" onclick={() => (adding = true)}>{m.food_add()}</button>
-      <a class="button secondary" href={RECIPES_PATH}>{m.recipes_title()}</a>
+  <div class="dashboard">
+    <div class="column">
+      <section class="card">
+        <div class="card-head">
+          <h2>{m.today_energy_title()}</h2>
+          <span class="badge" class:neutral={day.status !== 'complete'}>{STATUS_LABELS[day.status]()}</span>
+        </div>
+        <FuelSummary totals={day.totals} targets={data.targets} />
+        {#if !data.readonly}
+          <div class="actions">
+            {#if !data.targets}<a class="button secondary" href={REVIEWS_PATH}>{m.today_set_goal()}</a>{/if}
+            {#if day.status === 'complete'}
+              <button type="button" class="button secondary" disabled={busy} onclick={() => setCompleteness(day.date, 'partial')}>{m.day_mark_partial()}</button>
+            {:else if day.status === 'partial'}
+              <button type="button" class="button secondary" disabled={busy} onclick={() => setCompleteness(day.date, 'complete')}>{m.day_mark_complete()}</button>
+            {/if}
+          </div>
+        {/if}
+      </section>
+      {#if data.estimates?.length}<MealEstimates estimates={data.estimates} readonly={data.readonly} />{/if}
     </div>
-  {/if}
 
-  {#if failure}<p class="error" role="alert">{failure}</p>{/if}
-  {#if saveNotice}<p class="notice" role="status">{saveNotice}</p>{/if}
-
-  {#if data.agent?.available && (!data.readonly || data.estimates?.length)}
-    <MealEstimates date={day.date} estimates={data.estimates ?? []} ready={agentReady} readonly={data.readonly} />
-  {/if}
-
-  {#each slots as group (group.slot)}
-    <section class="card">
-      <h2>{SLOT_LABELS[group.slot]()} · {kcal(group.kcal)}</h2>
-      <ul class="items">
-        {#each group.items as item (item.id)}
-          <li>
-            <div class="line">
-              <span>
-                {item.name}{#if item.brand}<span class="muted"> · {item.brand}</span>{/if}
-                <span class="badge neutral">{SOURCE_LABELS[item.source]()}</span>
-              </span>
-              <span class="amount">
-                {#if item.grams !== null}<span class="muted">{gramsLabel(item.grams)}</span>{/if}
-                {kcal(item.nutrients.kcal)}
-              </span>
-            </div>
+    <div class="column">
+      {#each slots as group (group.slot)}
+        <section class="card meal">
+          <div class="card-head">
+            <h2>{SLOT_LABELS[group.slot]()}</h2>
+            {#if group.items.length}<p class="sum"><strong class="num">{integer(group.totals.kcal)}</strong> <span class="muted small">kcal</span></p>{/if}
             {#if !data.readonly}
-              {#if editing?.id === item.id}
-                <form class="edit" onsubmit={(event) => saveGrams(item, event)}>
-                  <input type="text" inputmode="decimal" aria-label={m.food_amount()} bind:value={editing.amount} />
+              <a class="button secondary icon add" href={addFoodHref(day.date, group.slot)} aria-label={m.food_add_in({ meal: SLOT_LABELS[group.slot]() })}><Plus size={20} aria-hidden="true" /></a>
+            {/if}
+          </div>
+          {#if group.items.length}
+            <p class="muted small">{macros(group.totals)}</p>
+            <ul>
+              {#each group.items as item (item.id)}
+                <li>
+                  {#snippet line()}
+                    <span class="what"><span>{item.name}</span><span class="muted small">{describe(item)}</span></span>
+                    <span class="num">{integer(item.nutrients.kcal)}</span>
+                  {/snippet}
+                  {#if data.readonly}
+                    <div class="line">{@render line()}</div>
+                  {:else}
+                    <button type="button" class="line" onclick={() => edit(item, group.slot)}>{@render line()}</button>
+                  {/if}
+                </li>
+              {/each}
+            </ul>
+            {#if !data.readonly}
+              {#if saving?.slot === group.slot}
+                <form onsubmit={saveMeal}>
+                  <input
+                    type="text"
+                    required
+                    maxlength={MEAL_LIBRARY_LIMITS.nameChars}
+                    aria-label={m.field_name()}
+                    placeholder={m.saved_meal_name_placeholder()}
+                    bind:value={saving.name}
+                  />
                   <button class="button" type="submit" disabled={busy}>{m.action_save()}</button>
-                  <button type="button" class="button secondary" onclick={() => (editing = null)}>{m.action_cancel()}</button>
+                  <button type="button" class="button secondary icon" aria-label={m.action_cancel()} onclick={() => (saving = null)}><X size={20} aria-hidden="true" /></button>
                 </form>
               {:else}
-                <div class="actions">
-                  {#if item.grams !== null}
-                    <button type="button" class="link" onclick={() => (editing = { id: item.id, amount: String(item.grams) })}>{m.item_edit_amount()}</button>
-                  {/if}
-                  <button type="button" class="link" disabled={busy} onclick={() => run('borrado', () => api.removeItem(item.id))}>{m.action_remove()}</button>
-                </div>
+                <button type="button" class="link save" onclick={() => (saving = { slot: group.slot, name: '' })}>{m.saved_meal_save()}</button>
               {/if}
             {/if}
-          </li>
-        {/each}
-      </ul>
-      {#if !data.readonly}
-        {#if saving?.slot === group.slot}
-          <form class="edit" onsubmit={saveMeal}>
-            <input
-              class="name"
-              type="text"
-              required
-              maxlength={MEAL_LIBRARY_LIMITS.nameChars}
-              aria-label={m.field_name()}
-              placeholder={m.saved_meal_name_placeholder()}
-              bind:value={saving.name}
-            />
-            <button class="button" type="submit" disabled={busy}>{m.action_save()}</button>
-            <button type="button" class="button secondary" onclick={() => (saving = null)}>{m.action_cancel()}</button>
-          </form>
-        {:else}
-          <button type="button" class="link" onclick={() => (saving = { slot: group.slot, name: '' })}>{m.saved_meal_save()}</button>
-        {/if}
-      {/if}
-    </section>
-  {:else}
-    <p class="muted">{m.day_empty()}</p>
-  {/each}
+          {/if}
+        </section>
+      {:else}
+        <p class="muted">{m.day_empty()}</p>
+      {/each}
+    </div>
+  </div>
+
+  <div class="dock">
+    {#if failure}<p class="error" role="alert">{failure}</p>{/if}
+    {#if saveNotice}<p role="status">{saveNotice}</p>{/if}
+  </div>
+
+  {#if editing}
+    {#key editing}
+      <EditItem {...editing} onClose={() => (editing = null)} onChanged={() => void invalidate(DAY_DEPENDENCY)} />
+    {/key}
+  {/if}
 {:else}
   <p>{m.health_consent_needed()}</p>
   <HealthConsent readonly={data.readonly} />
 {/if}
 
 <style>
-  .daynav {
+  header,
+  nav,
+  .meal .card-head {
     display: flex;
     align-items: center;
     gap: var(--sp-2);
   }
-  .row {
+  header {
+    justify-content: space-between;
+  }
+  nav strong {
+    flex: 1;
+    font-weight: 500;
+    text-align: center;
+  }
+  nav strong::first-letter {
+    text-transform: uppercase;
+  }
+  .actions {
     display: flex;
     flex-wrap: wrap;
     gap: var(--sp-2);
   }
-  .daynav strong {
+  .actions > * {
+    flex: 1 0 auto;
+  }
+  .meal {
+    gap: var(--sp-2);
+    padding-block: var(--sp-4);
+  }
+  .card-head h2 {
     flex: 1;
-    text-align: center;
   }
-  .daynav strong::first-letter {
-    text-transform: uppercase;
+  .sum {
+    white-space: nowrap;
   }
-  .items {
+  .sum .num {
+    font-size: 1.5rem;
+  }
+  .add {
+    border-radius: 999px;
+    color: var(--accent);
+  }
+  ul {
     display: grid;
-    gap: var(--sp-3);
     margin: 0;
     padding: 0;
     list-style: none;
   }
+  li {
+    border-top: 1px solid var(--rule);
+  }
   .line {
     display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: var(--sp-3);
-  }
-  .amount {
-    white-space: nowrap;
-  }
-  .actions,
-  .edit {
-    display: flex;
-    gap: var(--sp-3);
     align-items: center;
-  }
-  .edit input {
-    max-width: 7em;
-  }
-  .edit input.name {
-    flex: 1;
-    max-width: none;
-  }
-  .link {
-    padding: 0;
+    justify-content: space-between;
+    gap: var(--sp-3);
+    width: 100%;
+    min-height: 56px;
+    padding: var(--sp-2) 0;
     border: 0;
     background: none;
-    color: var(--accent);
+    color: var(--text);
     font: inherit;
-    font-size: 0.85rem;
+    text-align: start;
+  }
+  button.line {
     cursor: pointer;
+  }
+  .line > .num {
+    font-size: 1.25rem;
+  }
+  .what {
+    display: grid;
+    min-width: 0;
+  }
+  .what > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  form {
+    display: flex;
+    gap: var(--sp-2);
+  }
+  /* el mismo alto que el formulario que abre */
+  .save {
+    min-height: var(--touch);
   }
 </style>

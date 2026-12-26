@@ -12,6 +12,8 @@ export const JEVI_LICENCE_URL = 'https://polyformproject.org/licenses/noncommerc
 export const WELLBEING_URL: Readonly<Record<Locale, string>> = { es: 'https://www.adaner.org/', en: 'https://findahelpline.com/topics/eating-body-image' };
 // días completos de una semana por debajo del suelo de energía que cambian el aviso de bienestar a su variante amable
 export const LOW_INTAKE_DAYS = 3;
+export const HTTP_BAD_REQUEST = 400;
 export const HTTP_UNAUTHORIZED = 401;
 export const HTTP_NOT_FOUND = 404;
+export const HTTP_TOO_MANY_REQUESTS = 429;
 export const HTTP_TEMPORARY_REDIRECT = 307;
