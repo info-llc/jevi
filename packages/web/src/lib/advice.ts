@@ -8,11 +8,13 @@ import { weightText } from '$lib/sets';
 const CHANGE = new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 2, signDisplay: 'exceptZero' });
 const changeOf = ({ fromKg, toKg }: ExerciseAdvice): { change: string } => ({ change: CHANGE.format(toKg - fromKg) });
 
+const moreReps = ({ toKg }: ExerciseAdvice): string => (toKg ? m.advice_below_top() : m.advice_more_reps());
+
 const REASONS: Record<AdviceReason, (advice: ExerciseAdvice) => string> = {
   ready: (advice) => m.advice_ready(changeOf(advice)),
-  below_top: () => m.advice_below_top(),
+  below_top: moreReps,
   // sin peso que subir solo quedan repeticiones
-  step_too_big: ({ nextKg }) => (nextKg === null ? m.advice_below_top() : m.advice_step_too_big({ kg: decimal(nextKg) })),
+  step_too_big: (advice) => (advice.nextKg === null ? moreReps(advice) : m.advice_step_too_big({ kg: decimal(advice.nextKg) })),
   below_range: (advice) => m.advice_below_range(changeOf(advice)),
   regressed: (advice) => m.advice_regressed(changeOf(advice)),
   stalled: () => m.advice_stalled(),

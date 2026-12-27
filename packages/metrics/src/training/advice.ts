@@ -52,7 +52,7 @@ const STALL_MARGIN = 1.005;
 // repeticiones; desde bajas, a medias. con muchas ya (las dos piernas contadas juntas) no se propone. el peso cambia al
 // menos esto
 const HIGH_REPS = 12;
-const BOTH_SIDES_REPS = 20;
+export const BOTH_SIDES_REPS = 20;
 const RANGES = { heavy: [6, 8], medium: [12, 15], light: [15, 20] } as const;
 const NEW_RANGE_MIN_RATIO = 0.05;
 const PCT = 100;
@@ -222,6 +222,32 @@ export function adviseExercise(exposures: readonly Exposure[], range: RepRangeIn
   // siempre más de lo que ya hizo
   const goal = Math.max(min, Math.floor(reps) + 1);
   return advise('add_reps', 'below_top', last.weight, goal, Math.max(goal, max), next);
+}
+
+// con qué historial se calcula un peso de inicio, y las repeticiones que se dejan en reserva la primera semana
+const START_DAYS = 180;
+const START_RIR = 2;
+// contando los dos lados juntos, un rango desde aquí también los cuenta
+const BOTH_SIDES_RANGE = 16;
+const SIDES = 2;
+
+/** el peso anotado con el que empezar un ejercicio en otro rango: el de mitad del rango con START_RIR en reserva, según
+ *  su última sesión y redondeado hacia abajo a su salto; null sin peso o sin historial reciente */
+export function startingWeight(exposures: readonly Exposure[], repMin: number, repMax: number, asOf: string): number | null {
+  const latest = exposures.at(-1);
+  const bout = latest && latest.type !== 'reps_only' && latest.date >= addDays(asOf, -START_DAYS) ? boutOf(latest) : null;
+  if (!bout || !bout.weight) return null;
+  const halved = Math.max(...bout.reps) >= BOTH_SIDES_REPS;
+  const perSide = (reps: number, counted: boolean) => (counted ? reps / SIDES : reps);
+  const capacity = bout.load * (1 + (perSide(mean(bout.reps)!, halved) + (bout.rpe === null ? TARGET_RIR : MAX_RPE - bout.rpe)) / EPLEY_DIVISOR);
+  const reps = perSide((repMin + repMax) / 2, halved && repMax >= BOTH_SIDES_RANGE);
+  const load = capacity / (1 + (reps + START_RIR) / EPLEY_DIVISOR);
+  const assisted = latest!.type === ASSISTED;
+  const weight = assisted ? bout.weight + bout.load - load : bout.weight + load - bout.load;
+  const step = weightStep(exposures.filter((exposure) => exposure.date >= addDays(asOf, -ADVICE_HISTORY_DAYS)).flatMap((exposure) => boutOf(exposure)?.weight ?? []));
+  // hacia el lado fácil: menos peso, o más asistencia
+  const rounded = round((assisted ? Math.ceil(weight / step) : Math.floor(weight / step + EPSILON)) * step, DIGITS.kg);
+  return rounded > 0 ? rounded : null;
 }
 
 /** los consejos de todos los ejercicios en uso hasta `asOf`, del último entrenado al más antiguo */

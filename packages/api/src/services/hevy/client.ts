@@ -1,7 +1,8 @@
 // cliente tipado de la api de hevy: un presupuesto global de peticiones con backoff de ventana ante 429/5xx, el
 // endpoint de tokens oauth y el adaptador que lleva los sobres dispares de cada endpoint ({workouts}, {events},
 // {data}, el entreno pelado…) a una forma común. la forma de cada objeto se valida donde se usa (sync, escritura de
-// rutinas). la única escritura es el PUT de una rutina, con su propio presupuesto; jevi nunca crea rutinas (sin POST)
+// rutinas). las únicas escrituras son de rutinas, con su propio presupuesto: el PUT de una, y crear las de un programa
+// aprobado con su carpeta
 import { context, ROOT_CONTEXT } from '@opentelemetry/api';
 import { config } from '../../config.js';
 import { createRequestBudget, type RequestBudget } from '../../request-budget.js';
@@ -53,6 +54,7 @@ const INVALID_GRANT = 'invalid_grant';
 const AUTHORIZATION_CODE = 'authorization_code';
 const HTTP = { unauthorized: 401, notFound: 404, tooMany: 429, serverError: 500 } as const;
 const PUT = 'PUT';
+const POST = 'POST';
 
 export class HevyHttpError extends Error {
   constructor(readonly status: number) {
@@ -74,26 +76,36 @@ export const hevyRoutinePutBudget = createRequestBudget(HEVY_ROUTINE_PUT_BUDGET.
 // lo que acepta el PUT de una rutina: la forma de la spec más los campos que jevi no conoce, que viajan tal cual
 export type HevyRoutinePut = { routine: NonNullable<Schemas['PutRoutinesRequestBody']['routine']> & Record<string, unknown> };
 
+// una rutina nueva: la forma de la spec
+export type HevyRoutinePost = { routine: NonNullable<Schemas['PostRoutinesRequestBody']['routine']> };
+
 export interface HevyCallOptions {
   budget?: RequestBudget;
   maxWaitMs?: number;
-  // de reserveRoutineWrite: sin ella no sale un PUT de rutina
+  // de reserveRoutineWrite o reserveRoutineCreate: sin ella no se escribe en hevy
   routineWrite?: true;
 }
 
-// las llamadas de una escritura de rutina: GET, PUT y re-GET
+// las llamadas de una escritura de rutina (GET, PUT y re-GET) y de una rutina nueva (POST y GET); aparte, la carpeta
 const ROUTINE_WRITE_CALLS = 3;
+const ROUTINE_CREATE_CALLS = 2;
+const FOLDER_CALLS = 1;
+
+async function reserve(writes: number, calls: number, maxWaitMs: number): Promise<HevyCallOptions> {
+  await Promise.all(Array.from({ length: writes }, () => hevyRoutinePutBudget.take(0)));
+  await Promise.all(Array.from({ length: calls }, () => hevyBudget.take(maxWaitMs)));
+  let reserved = calls;
+  const budget: RequestBudget = { take: (wait) => (reserved-- > 0 ? Promise.resolve() : hevyBudget.take(wait)), pause: (ms) => hevyBudget.pause(ms) };
+  return { budget, maxWaitMs, routineWrite: true };
+}
 
 /** antes del primer GET, lo que necesita una escritura de rutina: su hueco en el presupuesto de PUT y los del general
  *  para el GET, el PUT y el re-GET, que así van seguidos (un reintento por 401 vuelve al general). BudgetBusyError, sin
  *  haber llamado a hevy, si no caben en `maxWaitMs` */
-export async function reserveRoutineWrite(maxWaitMs: number): Promise<HevyCallOptions> {
-  await hevyRoutinePutBudget.take(0);
-  await Promise.all(Array.from({ length: ROUTINE_WRITE_CALLS }, () => hevyBudget.take(maxWaitMs)));
-  let reserved = ROUTINE_WRITE_CALLS;
-  const budget: RequestBudget = { take: (wait) => (reserved-- > 0 ? Promise.resolve() : hevyBudget.take(wait)), pause: (ms) => hevyBudget.pause(ms) };
-  return { budget, maxWaitMs, routineWrite: true };
-}
+export const reserveRoutineWrite = (maxWaitMs: number): Promise<HevyCallOptions> => reserve(1, ROUTINE_WRITE_CALLS, maxWaitMs);
+
+/** lo mismo para crear `count` rutinas con su carpeta: un hueco de escritura por rutina */
+export const reserveRoutineCreate = (count: number, maxWaitMs: number): Promise<HevyCallOptions> => reserve(count, count * ROUTINE_CREATE_CALLS + FOLDER_CALLS, maxWaitMs);
 
 // toda petición a hevy pasa por aquí: turno del presupuesto, timeout y error ante 429/5xx. solo un 429 de la api
 // en una llamada de fondo pausa el presupuesto una ventana entera (sin Retry-After ni cuerpo; el trabajo reintenta
@@ -154,12 +166,12 @@ export interface HevyAuth {
 export type HevyApi = ReturnType<typeof createHevyApi>;
 
 export function createHevyApi(auth: HevyAuth, options: HevyCallOptions = {}) {
-  // un GET (o, con `body`, un PUT json): 404 → null; un 401 renueva el token una vez y, si persiste, lanza (como
+  // un GET (o, con `body`, una escritura json): 404 → null; un 401 renueva el token una vez y, si persiste, lanza (como
   // cualquier otro no-2xx)
-  async function request(path: string, query: Record<string, string | number> = {}, body?: unknown): Promise<Response | null> {
+  async function request(path: string, query: Record<string, string | number> = {}, body?: unknown, method = PUT): Promise<Response | null> {
     const params = new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)]));
     const url = `${HEVY_API_URL}${path.slice(API_PATH_PREFIX.length)}${params.size ? `?${params}` : ''}`;
-    const write: RequestInit = body === undefined ? {} : { method: PUT, body: JSON.stringify(body) };
+    const write: RequestInit = body === undefined ? {} : { method, body: JSON.stringify(body) };
     const headers: Record<string, string> = body === undefined ? { accept: JSON_TYPE } : { accept: JSON_TYPE, 'content-type': JSON_TYPE };
     const call = (token: string) => send(url, { ...write, headers: { ...headers, authorization: `${BEARER}${token}` } }, options);
     const token = await auth.token();
@@ -172,6 +184,12 @@ export function createHevyApi(auth: HevyAuth, options: HevyCallOptions = {}) {
   const get = async <T>(path: string, query?: Record<string, string | number>): Promise<T | null> => {
     const res = await request(path, query);
     return res && ((await res.json()) as T);
+  };
+
+  const write = async <T>(path: string, body: unknown): Promise<T | null> => {
+    if (!options.routineWrite) throw new Error('escritura en hevy sin reserva');
+    const res = await context.with(ROOT_CONTEXT, () => request(path, {}, body, POST));
+    return res && ((await res.json().catch(() => null)) as T | null);
   };
 
   // sobre de un listado → { page, pageCount, items }; una página fuera de rango (404) es una página vacía
@@ -204,6 +222,18 @@ export function createHevyApi(auth: HevyAuth, options: HevyCallOptions = {}) {
       const res = await context.with(ROOT_CONTEXT, () => request(`/v1/routines/${encodeURIComponent(id)}`, {}, body));
       await res?.body?.cancel();
       return res !== null;
+    },
+    // una rutina nueva: la que devuelve hevy, sin validar (la spec la da suelta; se acepta también en una lista). un 403
+    // (el tope de rutinas de una cuenta gratis) o un 400 lanzan HevyHttpError
+    createRoutine: async (body: HevyRoutinePost): Promise<unknown> => {
+      const created = await write<{ routine?: unknown }>('/v1/routines', body);
+      return Array.isArray(created?.routine) ? created.routine[0] : created?.routine;
+    },
+    createFolder: async (title: string): Promise<number> => {
+      const created = await write<{ id?: unknown; routine_folder?: { id?: unknown } }>('/v1/routine_folders', { routine_folder: { title } });
+      const id = created?.id ?? created?.routine_folder?.id;
+      if (typeof id !== 'number') throw new HevyShapeError('carpeta de rutinas desconocida');
+      return id;
     },
     exerciseTemplate: (id: string) => get<HevyTemplate>(`/v1/exercise_templates/${encodeURIComponent(id)}`),
     exerciseTemplates: (n: number) => page('/v1/exercise_templates', n),

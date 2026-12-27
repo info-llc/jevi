@@ -4,7 +4,8 @@
 // rutina id, created_at y updated_at; del ejercicio index y title; de la serie index) y el PUT admite notes en la rutina,
 // que el GET no documenta. el cuerpo sale del GET quitando en cada nivel solo esos campos de solo lectura, con ejercicios
 // y series en el orden de su index (el PUT ordena por posición); todo lo demás viaja tal cual, también lo que jevi no
-// conoce (notes de la rutina si llega, folder_id, superset_id, campos nuevos). del ejercicio cambian solo el peso y el
+// conoce (notes de la rutina si llega, folder_id, superset_id, campos nuevos), salvo lo que se sabe que el PUT rechaza
+// (UNDOCUMENTED). del ejercicio cambian solo el peso y el
 // rango de sus series efectivas (normal y fallo; calentamientos y dropsets no) y su descanso. las listas de claves se
 // comprueban contra los tipos generados al compilar (keysOf) y contra la spec publicada en el aviso de deriva
 import { z } from 'zod';
@@ -42,9 +43,12 @@ export type RoutineLevel = keyof typeof ROUTINE_SPEC_KEYS.get;
 export const ROUTINE_NOTES_KEY: Keys<PutRoutine> = 'notes';
 const LEVELS = Object.keys(ROUTINE_SPEC_KEYS.get) as RoutineLevel[];
 
+// lo que el GET trae sin documentarlo y el PUT rechaza con un 400 (visto en la prueba en vivo del 2026-12-27)
+export const ROUTINE_PINNED_NOTES_KEY = 'pinned_notes';
+const UNDOCUMENTED: Readonly<Record<RoutineLevel, readonly string[]>> = { routine: [], exercise: [ROUTINE_PINNED_NOTES_KEY], set: [] };
 // lo que el GET trae y el PUT no admite: lo único que el cuerpo quita
 export const ROUTINE_READ_ONLY = Object.fromEntries(
-  LEVELS.map((level) => [level, new Set(ROUTINE_SPEC_KEYS.get[level].filter((key) => !ROUTINE_SPEC_KEYS.put[level].includes(key)))]),
+  LEVELS.map((level) => [level, new Set([...ROUTINE_SPEC_KEYS.get[level].filter((key) => !ROUTINE_SPEC_KEYS.put[level].includes(key)), ...UNDOCUMENTED[level]])]),
 ) as unknown as Readonly<Record<RoutineLevel, ReadonlySet<string>>>;
 
 const WORKING_SET_TYPES: ReadonlySet<string> = new Set(['normal', 'failure']);
@@ -132,36 +136,36 @@ export function routineChangeIssues(routine: WritableRoutine, exerciseId: string
   ];
 }
 
-/** el cuerpo del PUT a partir del GET con `change` sobre el ejercicio, o por qué no: shape si el ejercicio no está,
- *  unsupported si escribirlo tocaría más de lo que dice */
-export function routinePutBody(routine: WritableRoutine, exerciseId: string, change: RoutineChange): { body: HevyRoutinePut } | { failure: RoutineFailure } {
-  const issues = routineChangeIssues(routine, exerciseId, change);
-  if (issues.length) return { failure: issues.includes('missing') ? 'shape' : 'unsupported' };
-  return {
-    body: routinePutShape(routine, {
-      exerciseId,
-      exercise: change.restSeconds === null ? {} : { rest_seconds: change.restSeconds },
-      set: (set) => ({
-        ...(isWorkingSet(set) && weightChange(change) ? { weight_kg: change.weightKg } : {}),
-        ...(isWorkingSet(set) && rangeChange(change) ? { rep_range: { ...set.rep_range, start: change.repMin ?? set.rep_range!.start, end: change.repMax ?? set.rep_range!.end } } : {}),
-      }),
-    }),
-  };
-}
-
-// lo que cambia en un ejercicio (sus campos y los de cada serie) al llevarlo al PUT
-interface ExerciseEdit {
+export interface ExerciseChange {
   exerciseId: string;
-  exercise: Record<string, unknown>;
-  set: (set: RoutineSet) => Record<string, unknown>;
+  change: RoutineChange;
 }
 
-/** el GET llevado a la forma del PUT: sin los campos de solo lectura y en el orden de index, con `edit` aplicado a su
- *  ejercicio (sin él, la rutina tal cual: lo que restore-routine vuelve a escribir) */
-export const routinePutShape = (routine: WritableRoutine, edit?: ExerciseEdit): HevyRoutinePut => {
+/** el cuerpo del PUT a partir del GET con cada cambio sobre su ejercicio, o por qué no: shape si alguno no está,
+ *  unsupported si escribirlo tocaría más de lo que dice */
+export function routinePutBody(routine: WritableRoutine, changes: readonly ExerciseChange[]): { body: HevyRoutinePut } | { failure: RoutineFailure } {
+  const issues = changes.flatMap(({ exerciseId, change }) => routineChangeIssues(routine, exerciseId, change));
+  if (issues.length) return { failure: issues.includes('missing') ? 'shape' : 'unsupported' };
+  return { body: routinePutShape(routine, changes) };
+}
+
+// lo que `change` deja en una serie
+const changedSet = (set: RoutineSet, change: RoutineChange): Record<string, unknown> => ({
+  ...(isWorkingSet(set) && weightChange(change) ? { weight_kg: change.weightKg } : {}),
+  ...(isWorkingSet(set) && rangeChange(change) ? { rep_range: { ...set.rep_range, start: change.repMin ?? set.rep_range!.start, end: change.repMax ?? set.rep_range!.end } } : {}),
+});
+
+/** el GET llevado a la forma del PUT: sin los campos de solo lectura y en el orden de index, con cada cambio aplicado a
+ *  su ejercicio (sin ninguno, la rutina tal cual: lo que restore-routine vuelve a escribir) */
+export const routinePutShape = (routine: WritableRoutine, changes: readonly ExerciseChange[] = []): HevyRoutinePut => {
+  const byExercise = new Map(changes.map(({ exerciseId, change }) => [exerciseId, change]));
   const exercises = byIndex(routine.exercises).map((exercise) => {
-    const target = edit?.exerciseId === exercise.exercise_template_id ? edit : null;
-    return { ...omit(exercise, 'exercise'), ...target?.exercise, sets: byIndex(exercise.sets).map((set) => ({ ...omit(set, 'set'), ...target?.set(set) })) };
+    const change = byExercise.get(exercise.exercise_template_id);
+    return {
+      ...omit(exercise, 'exercise'),
+      ...(change && change.restSeconds !== null ? { rest_seconds: change.restSeconds } : {}),
+      sets: byIndex(exercise.sets).map((set) => ({ ...omit(set, 'set'), ...(change ? changedSet(set, change) : {}) })),
+    };
   });
   return { routine: { ...omit(routine, 'routine'), exercises } } as HevyRoutinePut;
 };
@@ -180,6 +184,11 @@ const diffPaths = (a: unknown, b: unknown, path: string): string[] => {
 /** lo que el re-GET (en la forma del PUT) no tiene como se envió: vacío si es exactamente el cuerpo, con las mismas
  *  apariciones y series. solo rutas, para el log */
 export const routineDrift = (sent: HevyRoutinePut, after: WritableRoutine): string[] => diffPaths(sent.routine, routinePutShape(after).routine, 'routine');
+
+/** el texto de las notas fijadas de cada ejercicio, que el PUT no puede llevar: si tras escribir cambia, algo se perdió.
+ *  su id y su fecha no cuentan: hevy las rehace en cada escritura a partir de las notas del ejercicio */
+export const pinnedNotes = (routine: WritableRoutine): string =>
+  JSON.stringify(byIndex(routine.exercises).map((exercise) => [exercise[ROUTINE_PINNED_NOTES_KEY] ?? []].flat().map((note) => (isRecord(note) ? (note.content ?? null) : note))));
 
 /** las claves de cada nivel del GET y del PUT de una rutina en una spec publicada (siguiendo sus $ref); null si no se
  *  encuentran */

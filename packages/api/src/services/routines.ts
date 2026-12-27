@@ -4,11 +4,11 @@
 // está), superseded sin tocarla; si no, PUT del cuerpo entero (routine-body.ts) y un re-GET que comprueba que el cambio
 // está y se guarda. sin presupuesto, sin hevy o con un error antes de saber nada, la propuesta sigue como estaba (se
 // puede reintentar: si el PUT llegó, el reintento verá la rutina movida). con HEVY_ROUTINE_WRITE apagado (por defecto)
-// nada llega a hevy: aplicar responde hevy_write_off. jevi nunca crea rutinas. a los logs solo van códigos, nunca datos
+// nada llega a hevy: aplicar responde hevy_write_off. las rutinas de un programa las crea
+// programs.ts. a los logs solo van códigos, nunca datos
 // de la rutina
 import { createLogger } from '@platform/observability';
 import {
-  addDays,
   DEFAULT_TIMEZONE,
   localDate,
   type ExerciseAdvice,
@@ -18,7 +18,7 @@ import {
   type RoutineFailure,
   type RoutineProposalView,
 } from '@jevi/contracts';
-import { ADVICE_HISTORY_DAYS, nextRoutine, ROTATION_DAYS, routineAdvice, type RepRangeInput } from '@jevi/metrics';
+import { nextInProgram, nextRoutine, ROTATION_DAYS, routineAdvice, type RepRangeInput } from '@jevi/metrics';
 import { getHevyConnection, getHevyRoutine, HevyUnlinkedError, listHevyRoutines, probeRoutineOwners } from '../queries/hevy.js';
 import {
   createAgentRoutineProposal,
@@ -34,20 +34,21 @@ import {
   type RoutineOutcome,
 } from '../queries/routines.js';
 import { listRoutineUses } from '../queries/metrics.js';
+import { getActiveProgram } from '../queries/program.js';
 import { getUser } from '../queries/users.js';
 import { config } from '../config.js';
 import type { SeenProposal } from '../queries/weekly.js';
 import type { RoutineProposalRow, WeeklyProposalRow } from '../db/schema.js';
 import { WindowLimiter } from '../rate-limit.js';
 import { BudgetBusyError } from '../request-budget.js';
-import { AGENT_TEXT_MAX, API_ERRORS, HEVY_INTERACTIVE_WAIT_MS, HEVY_PROBE_TITLE_MARK, HEVY_PUT_KEEPS_ROUTINE_NOTES, HEVY_ROUTINE_WRITE, HEVY_ROUTINE_PUT_BUDGET, HEVY_ROUTINE_URL, HTTP_STATUS, ROUTINE_PROPOSALS, type RoutineApplyError } from '../constants.js';
+import { AGENT_TEXT_MAX, API_ERRORS, HEVY_INTERACTIVE_WAIT_MS, HEVY_PROBE_TITLE_MARK, HEVY_ROUTINE_WRITE, HEVY_ROUTINE_PUT_BUDGET, HEVY_ROUTINE_URL, HTTP_STATUS, ROUTINE_PROPOSALS, type RoutineApplyError } from '../constants.js';
 import { agentAccess } from './agent/access.js';
 import { oneLine } from './agent/untrusted.js';
-import { HevyHttpError, HevyInvalidGrantError, reserveRoutineWrite, type HevyApi, type HevyRoutinePut } from './hevy/client.js';
-import { exerciseState, plannedReps, ROUTINE_NOTES_KEY, routineChangeIssues, routineDrift, routinePutBody, routinePutShape, workingSets, writableRoutineSchema, type WritableRoutine } from './hevy/routine-body.js';
+import { HevyHttpError, HevyInvalidGrantError, reserveRoutineCreate, reserveRoutineWrite, type HevyApi, type HevyRoutinePost, type HevyRoutinePut } from './hevy/client.js';
+import { exerciseState, pinnedNotes, plannedReps, ROUTINE_NOTES_KEY, routineChangeIssues, ROUTINE_PINNED_NOTES_KEY, routineDrift, routinePutBody, routinePutShape, workingSets, writableRoutineSchema, type WritableRoutine } from './hevy/routine-body.js';
 import { routineWritesBlocked } from './hevy/spec-drift.js';
 import { hevyAccessToken, hevyApiFor, HevyNotConnectedError } from './hevy/tokens.js';
-import { loadHistory } from './metrics.js';
+import { adviceHistory } from './metrics.js';
 
 const log = createLogger('hevy');
 const WEEKLY_BASIS_PREFIX = 'weekly:';
@@ -62,7 +63,7 @@ const applying = new Set<number>();
 // las rutinas (`titular:rutina`) con una escritura en curso: dos propuestas sobre la misma no se pisan su updated_at
 const writingRoutines = new Set<string>();
 
-const routineUrl = (id: string): string => `${HEVY_ROUTINE_URL}${encodeURIComponent(id)}`;
+export const routineUrl = (id: string): string => `${HEVY_ROUTINE_URL}${encodeURIComponent(id)}`;
 export const writesOn = (): boolean => config.hevyRoutineWrite === HEVY_ROUTINE_WRITE.on;
 
 export type RoutineApplyResult = { proposal: RoutineProposalView } | { error: RoutineApplyError };
@@ -116,17 +117,18 @@ function changeFor(advice: ExerciseAdvice, before: RoutineChange): RoutineChange
   return asked ? null : { ...NO_CHANGE, weightKg: advice.toKg };
 }
 
-// el historial con el que el consejo es el mismo que en las métricas
-const adviceHistory = (userId: number, timeZone: string, today: string) => loadHistory(userId, timeZone, addDays(today, -ADVICE_HISTORY_DAYS), today);
-
 const rangeOf = (templateId: string, state: RoutineChange): RepRangeInput | null =>
   state.repMin !== null && state.repMax !== null && state.repMin <= state.repMax ? { templateId, min: state.repMin, max: state.repMax, hevy_derived: true } : null;
 
-/** tras una sync: el consejo de cada ejercicio de cada rutina guardada, desde los entrenos recientes. lo que cambia (y la
+/** tras una sync: el consejo de cada ejercicio de cada rutina en uso, desde los entrenos recientes. lo que cambia (y la
  *  rutina aún no pide) queda propuesto; idempotente por rutina, ejercicio y último entreno */
 export function refreshCodeRoutineProposals(userId: number, hevyUserId: string, timeZone: string, now: number): void {
   const today = localDate(now, timeZone);
-  const targets = listHevyRoutines(userId).flatMap((row) => {
+  // solo las que usa (si hace sus entrenos desde rutinas): las viejas no piden cambios
+  const used = new Set(listRoutineUses(userId, new Date(now - ROTATION_DAYS * DAY_MS)).map((use) => use.routineId));
+  const routines = listHevyRoutines(userId);
+  const inUse = routines.filter((row) => used.has(row.id));
+  const targets = (inUse.length ? inUse : routines).flatMap((row) => {
     const routine = row.updatedAt ? parseRoutine(row.payloadJson) : null;
     if (!routine) return [];
     return [...new Set(routine.exercises.map((exercise) => exercise.exercise_template_id))].map((templateId) => {
@@ -157,7 +159,7 @@ export function refreshCodeRoutineProposals(userId: number, hevyUserId: string, 
   saveCodeRoutineProposals(userId, hevyUserId, candidates, [...applying]);
 }
 
-/** la próxima sesión: la rutina en rotación que más lleva sin hacerse, con el consejo de cada ejercicio (el rango, el de
+/** la próxima sesión: la que sigue en su programa o, sin él, la rutina en rotación que más lleva sin hacerse, con el consejo de cada ejercicio (el rango, el de
  *  esa rutina); null sin entrenos recientes hechos desde una rutina que siga en hevy */
 export function nextSession(userId: number, timeZone: string, now: number): NextSession | null {
   const today = localDate(now, timeZone);
@@ -165,20 +167,25 @@ export function nextSession(userId: number, timeZone: string, now: number): Next
   const uses = listRoutineUses(userId, new Date(now - (ROTATION_DAYS + 1) * DAY_MS)).flatMap(({ routineId, startTime }) =>
     startTime && routines.has(routineId) ? [{ routineId, date: localDate(startTime.getTime(), timeZone), startMs: startTime.getTime() }] : [],
   );
-  const use = nextRoutine(uses, today);
-  const row = use && routines.get(use.routineId);
+  const program = getActiveProgram(userId);
+  const ids = (program?.created?.routines ?? []).map((created) => created.id).filter((id) => routines.has(id));
+  const planned = program?.appliedAt ? nextInProgram(ids, uses, localDate(program.appliedAt.getTime(), timeZone), today) : null;
+  const routineId = planned ?? nextRoutine(uses, today)?.routineId;
+  const row = routineId === undefined ? null : routines.get(routineId);
   const routine = row && parseRoutine(row.payloadJson);
-  if (!use || !routine) return null;
+  if (!routineId || !routine) return null;
+  const done = uses.filter((use) => use.routineId === routineId).map((use) => use.date).sort();
   const targets = [...new Set(routine.exercises.map((exercise) => exercise.exercise_template_id))].map((templateId) => {
     const state = exerciseState(routine, templateId)!;
     return { templateId, range: rangeOf(templateId, state), state };
   });
   const advice = new Map(routineAdvice(adviceHistory(userId, timeZone, today), today, targets).map((found) => [found.target.templateId, found.advice]));
   return {
-    routineId: use.routineId,
+    routineId,
     title: oneLine(row.title, AGENT_TEXT_MAX.name) ?? '',
-    lastDate: use.date,
-    url: routineUrl(use.routineId),
+    lastDate: done.at(-1) ?? null,
+    program: planned && program?.program ? program.program.name : null,
+    url: routineUrl(routineId),
     exercises: targets.map(({ templateId, state }) => {
       const found = advice.get(templateId);
       const exercises = routine.exercises.filter((exercise) => exercise.exercise_template_id === templateId);
@@ -223,8 +230,6 @@ export async function writeRoutine(api: HevyApi, { userId, routineId, fresh, bui
   if (!parsed.success) return outcome('failed', 'shape');
   const routine = parsed.data;
   if (!fresh(routine)) return outcome('superseded', null, routine);
-  // sin sus notas en el GET, el PUT podría borrarlas
-  if (!HEVY_PUT_KEEPS_ROUTINE_NOTES && !(ROUTINE_NOTES_KEY in routine)) return outcome('failed', 'shape', routine);
   const put = build(routine);
   if ('failure' in put) return outcome('failed', put.failure, routine);
   const { body } = put;
@@ -247,7 +252,8 @@ export async function writeRoutine(api: HevyApi, { userId, routineId, fresh, bui
   }
   const verified = after === null ? null : writableRoutineSchema.safeParse(after);
   const landed = verified?.success ? verified.data : null;
-  const drift = landed && routineDrift(body, landed);
+  const lostPins = landed !== null && pinnedNotes(landed) !== pinnedNotes(routine);
+  const drift = landed && [...routineDrift(body, landed), ...(lostPins ? [ROUTINE_PINNED_NOTES_KEY] : [])];
   if (drift && !drift.length) return outcome('applied', null, landed, true);
   const moved = landed !== null && landed.updated_at !== routine.updated_at;
   // el PUT falló y la rutina sigue en su versión: no pasó nada
@@ -262,27 +268,31 @@ class RoutineClosedError extends Error {
   override name = 'RoutineClosedError';
 }
 
-const errorOf = (err: unknown): RoutineApplyError => {
+export const errorOf = (err: unknown): RoutineApplyError => {
   if (err instanceof RoutineClosedError) return API_ERRORS.closed;
   if (err instanceof BudgetBusyError) return API_ERRORS.rateLimited;
   if (err instanceof HevyNotConnectedError || err instanceof HevyInvalidGrantError || err instanceof HevyUnlinkedError) return API_ERRORS.hevyDisconnected;
   return API_ERRORS.hevyUnavailable;
 };
-const codeOf = (err: unknown): string => (err instanceof HevyHttpError ? `http ${err.status}` : err instanceof Error ? (err.name === Error.name ? err.constructor.name : err.name) : typeof err);
+export const codeOf = (err: unknown): string => (err instanceof HevyHttpError ? `http ${err.status}` : err instanceof Error ? (err.name === Error.name ? err.constructor.name : err.name) : typeof err);
 
-/** aplicar en hevy la propuesta en la versión vista (solo a petición del titular) */
-export async function applyRoutineProposal(userId: number, seen: SeenProposal): Promise<RoutineApplyResult> {
-  const row = getRoutineProposal(userId, seen.id);
-  if (!row) return { error: API_ERRORS.notFound };
-  const routineKey = `${userId}:${row.routineId}`;
-  if (row.status !== 'proposed' || row.updatedAt.getTime() !== seen.updatedAt || applying.has(row.id) || writingRoutines.has(routineKey)) return { error: API_ERRORS.closed };
+/** aplicar en hevy, en una sola escritura, propuestas sobre la misma rutina en la versión vista (solo a petición del
+ *  titular): o entran todas o ninguna */
+export async function applyRoutineProposals(userId: number, seen: readonly SeenProposal[]): Promise<{ proposals: RoutineProposalView[] } | { error: RoutineApplyError }> {
+  const found = seen.map((item) => ({ item, row: getRoutineProposal(userId, item.id) }));
+  const rows = found.flatMap(({ row }) => row ?? []);
+  const [first] = rows;
+  if (!first || rows.length < seen.length) return { error: API_ERRORS.notFound };
+  const routineKey = `${userId}:${first.routineId}`;
+  const open = found.every(({ item, row }) => row!.status === 'proposed' && row!.updatedAt.getTime() === item.updatedAt && !applying.has(row!.id) && row!.routineId === first.routineId);
+  if (!open || new Set(rows.map((row) => row.exerciseId)).size < rows.length || writingRoutines.has(routineKey)) return { error: API_ERRORS.closed };
   if (!writesOn()) return { error: API_ERRORS.writeOff };
   if (routineWritesBlocked()) return { error: API_ERRORS.hevyUnavailable };
   const conn = getHevyConnection(userId);
   if (conn?.status !== 'active') return { error: API_ERRORS.hevyDisconnected };
-  if (row.source === 'agent' && !agentAccess(userId).hevy) return { error: API_ERRORS.hevyGate };
+  if (rows.some((row) => row.source === 'agent') && !agentAccess(userId).hevy) return { error: API_ERRORS.hevyGate };
   if (!putLimiter.take(String(userId))) return { error: API_ERRORS.rateLimited };
-  applying.add(row.id);
+  rows.forEach((row) => applying.add(row.id));
   writingRoutines.add(routineKey);
   let done: RoutineOutcome;
   try {
@@ -291,18 +301,18 @@ export async function applyRoutineProposal(userId: number, seen: SeenProposal): 
     await hevyAccessToken(userId, conn.hevyUserId);
     done = await writeRoutine(hevyApiFor(userId, conn.hevyUserId, options), {
       userId,
-      routineId: row.routineId,
-      fresh: (routine) => row.baseUpdatedAt !== null && Date.parse(routine.updated_at) === row.baseUpdatedAt.getTime(),
-      build: (routine) => routinePutBody(routine, row.exerciseId, row.change),
+      routineId: first.routineId,
+      fresh: (routine) => rows.every((row) => row.baseUpdatedAt !== null && Date.parse(routine.updated_at) === row.baseUpdatedAt.getTime()),
+      build: (routine) => routinePutBody(routine, rows.map(({ exerciseId, change }) => ({ exerciseId, change }))),
       // lo que restore-routine volvería a escribir, guardado antes de que salga el PUT
-      sending: (current) => recordRoutineBefore(userId, conn.hevyUserId, row.id, JSON.stringify(current)),
+      sending: (current) => rows.every((row) => recordRoutineBefore(userId, conn.hevyUserId, row.id, JSON.stringify(current))),
     });
-    if (!finishRoutineProposal(userId, conn.hevyUserId, seen, done)) return { error: API_ERRORS.closed };
+    if (!seen.map((item) => finishRoutineProposal(userId, conn.hevyUserId, item, done)).every(Boolean)) return { error: API_ERRORS.closed };
   } catch (err) {
     log.warn(`cambio de rutina sin aplicar (titular ${userId}): ${codeOf(err)}`);
     return { error: errorOf(err) };
   } finally {
-    applying.delete(row.id);
+    rows.forEach((row) => applying.delete(row.id));
     writingRoutines.delete(routineKey);
   }
   // la copia de la rutina se movió: las otras propuestas sobre ella pasan a su versión nueva. lo escrito ya está
@@ -314,7 +324,13 @@ export async function applyRoutineProposal(userId: number, seen: SeenProposal): 
       log.warn(`propuestas de rutina sin regenerar tras aplicar (titular ${userId}): ${codeOf(err)}`);
     }
   }
-  return { proposal: routineProposalView(getRoutineProposal(userId, row.id)!) };
+  return { proposals: rows.map((row) => routineProposalView(getRoutineProposal(userId, row.id)!)) };
+}
+
+/** aplicar una sola */
+export async function applyRoutineProposal(userId: number, seen: SeenProposal): Promise<RoutineApplyResult> {
+  const result = await applyRoutineProposals(userId, [seen]);
+  return 'error' in result ? result : { proposal: result.proposals[0]! };
 }
 
 export function dismissRoutineProposal(userId: number, seen: SeenProposal): RoutineApplyResult {
@@ -404,24 +420,72 @@ export async function restoreRoutineProposal(id: number, { force = false } = {})
 export interface RoutineKeys {
   routine: string[];
   notes: boolean;
-  exercises: { sets: number; keys: string[]; setKeys: string[] }[];
+  // pinned: cuántas notas fijadas (y con qué claves) trae cada ejercicio
+  exercises: { sets: number; pinned: string; keys: string[]; setKeys: string[] }[];
 }
-// lo que responde probe-routine: leída (o escrita, con el re-GET y su deriva); sin enlace que la tenga; ya no existe;
+// lo que responde probe-routine: leída (o creada, con su id y en qué difiere de lo enviado; o escrita, con el re-GET y su deriva); sin enlace que la tenga; ya no existe;
 // una forma que jevi no reconoce; sin la marca en el título; hevy rechazó el PUT; sin hueco; hevy caído o sin enlace
 export type RoutineProbe =
   | { result: 'read'; before: RoutineKeys }
+  | { result: 'created'; id: string; before: RoutineKeys; drift: string[] }
   | { result: 'written'; before: RoutineKeys; after: RoutineKeys | null; drift: string[] | null }
   | { result: 'not_found' | 'gone' | 'shape' | 'unmarked' | 'rejected' | 'rate_limited' | 'disconnected' | 'unavailable' };
 
 const sortedKeys = (o: object): string[] => Object.keys(o).sort();
+const pinnedShape = (value: unknown): string =>
+  Array.isArray(value) ? `${value.length} [${[...new Set(value.map((item) => (typeof item === 'object' && item ? sortedKeys(item).join('+') : typeof item)))].join(', ')}]` : value === undefined ? 'ausente' : typeof value;
 const routineKeys = (routine: WritableRoutine): RoutineKeys => ({
   routine: sortedKeys(routine),
   notes: ROUTINE_NOTES_KEY in routine,
-  exercises: routine.exercises.map((exercise) => ({ sets: exercise.sets.length, keys: sortedKeys(exercise), setKeys: [...new Set(exercise.sets.flatMap(sortedKeys))].sort() })),
+  exercises: routine.exercises.map((exercise) => ({ sets: exercise.sets.length, pinned: pinnedShape(exercise[ROUTINE_PINNED_NOTES_KEY]), keys: sortedKeys(exercise), setKeys: [...new Set(exercise.sets.flatMap(sortedKeys))].sort() })),
 });
 
-/** operador: la forma de una rutina en hevy, para decidir HEVY_PUT_KEEPS_ROUTINE_NOTES con datos. por defecto solo la
- *  lee; con `put`, una escritura idéntica (routinePutShape del GET, sin la guarda de las notas) y su re-GET, solo si su
+// la rutina de la prueba en vivo: notas en la rutina y en el ejercicio, un calentamiento y series en rampa con rango
+const probeBody = (templateId: string): HevyRoutinePost => {
+  const set = (type: 'warmup' | 'normal', weight_kg: number, reps: number | null, rep_range: { start: number; end: number } | null) => ({ type, weight_kg, reps, rep_range });
+  const range = { start: 8, end: 12 };
+  return {
+    routine: {
+      title: `${HEVY_PROBE_TITLE_MARK} prueba de jevi`,
+      folder_id: null,
+      notes: 'nota de la rutina: si la lees en hevy tras la prueba, se conserva',
+      exercises: [{ exercise_template_id: templateId, superset_id: null, rest_seconds: 90, notes: 'nota del ejercicio', sets: [set('warmup', 20, 10, null), set('normal', 30, null, range), set('normal', 32.5, null, range), set('normal', 35, null, range)] }],
+    },
+  };
+};
+
+/** operador: crea en hevy la rutina desechable de la prueba (con HEVY_PROBE_TITLE_MARK), con el ejercicio que más usa el
+ *  único enlace activo, y la relee: su id, su forma y en qué difiere de lo enviado */
+export async function createProbeRoutine(): Promise<RoutineProbe> {
+  const owners = probeRoutineOwners('');
+  if (owners.length !== 1) return { result: 'not_found' };
+  const { userId, hevyUserId } = owners[0]!;
+  const templateId = listHevyRoutines(userId).flatMap((row) => parseRoutine(row.payloadJson)?.exercises ?? [])[0]?.exercise_template_id;
+  if (!templateId) return { result: 'not_found' };
+  try {
+    const options = await reserveRoutineCreate(1, HEVY_INTERACTIVE_WAIT_MS);
+    await hevyAccessToken(userId, hevyUserId);
+    const api = hevyApiFor(userId, hevyUserId, options);
+    const body = probeBody(templateId);
+    const created = writableRoutineSchema.safeParse(await api.createRoutine(body));
+    if (!created.success) return { result: 'shape' };
+    const landed = writableRoutineSchema.safeParse(await api.routine(created.data.id));
+    if (!landed.success) return { result: 'shape' };
+    return { result: 'created', id: landed.data.id, before: routineKeys(landed.data), drift: routineDrift(body as HevyRoutinePut, landed.data) };
+  } catch (err) {
+    return probeFailure(err, userId);
+  }
+}
+
+const probeFailure = (err: unknown, userId: number): RoutineProbe => {
+  log.warn(`sonda de rutina fallida (titular ${userId}): ${codeOf(err)}`);
+  if (err instanceof HevyHttpError && err.status === HTTP_STATUS.badRequest) return { result: 'rejected' };
+  const error = errorOf(err);
+  return { result: error === API_ERRORS.rateLimited ? 'rate_limited' : error === API_ERRORS.hevyDisconnected ? 'disconnected' : 'unavailable' };
+};
+
+/** operador: la forma de una rutina en hevy, para la prueba en vivo de una escritura. por defecto solo la
+ *  lee; con `put`, una escritura idéntica (routinePutShape del GET) y su re-GET, solo si su
  *  título lleva HEVY_PROBE_TITLE_MARK. HEVY_ROUTINE_WRITE no aplica */
 export async function probeRoutine(routineId: string, { put = false } = {}): Promise<RoutineProbe> {
   const owners = probeRoutineOwners(routineId);
@@ -442,11 +506,8 @@ export async function probeRoutine(routineId: string, { put = false } = {}): Pro
     if (!(await api.updateRoutine(routineId, body))) return { result: 'gone' };
     const after = await api.routine(routineId);
     const landed = after === null ? null : writableRoutineSchema.safeParse(after);
-    return landed?.success ? { result: 'written', before, after: routineKeys(landed.data), drift: routineDrift(body, landed.data) } : { result: 'written', before, after: null, drift: null };
+    return landed?.success ? { result: 'written', before, after: routineKeys(landed.data), drift: [...routineDrift(body, landed.data), ...(pinnedNotes(landed.data) === pinnedNotes(parsed.data) ? [] : [ROUTINE_PINNED_NOTES_KEY])] } : { result: 'written', before, after: null, drift: null };
   } catch (err) {
-    log.warn(`sonda de rutina fallida (titular ${userId}): ${codeOf(err)}`);
-    if (err instanceof HevyHttpError && err.status === HTTP_STATUS.badRequest) return { result: 'rejected' };
-    const error = errorOf(err);
-    return { result: error === API_ERRORS.rateLimited ? 'rate_limited' : error === API_ERRORS.hevyDisconnected ? 'disconnected' : 'unavailable' };
+    return probeFailure(err, userId);
   }
 }

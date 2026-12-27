@@ -2,19 +2,18 @@
   // /training: la semana de un vistazo (días, cifras, descarga), sus entrenos, la próxima sesión, qué cambiar del plan, los
   // cambios de rutina (se aplican en hevy a petición), los récords y las series por músculo. las métricas
   // salen de código sobre los entrenos de hevy; las series se registran en hevy
-  import { invalidate } from '$app/navigation';
   import { addDays } from '@jevi/contracts';
   import { m } from '$lib/paraglide/messages';
-  import { currentWeek, METRICS_DEPENDENCY, percent } from '$lib/metrics';
+  import { currentWeek, percent } from '$lib/metrics';
   import { dateOfStart, today } from '$lib/nutrition';
   import { readyToRaise, trainedWeek } from '$lib/today';
   import HealthConsent from '$lib/components/HealthConsent.svelte';
   import ReviewFocus from '$lib/components/metrics/ReviewFocus.svelte';
-  import RoutineProposal from '$lib/components/metrics/RoutineProposal.svelte';
   import WeekNav from '$lib/components/metrics/WeekNav.svelte';
   import NextLoads from '$lib/components/today/NextLoads.svelte';
   import Insights from '$lib/components/training/Insights.svelte';
   import NextSession from '$lib/components/training/NextSession.svelte';
+  import RoutineChanges from '$lib/components/training/RoutineChanges.svelte';
   import RecordList from '$lib/components/training/RecordList.svelte';
   import VolumeBars from '$lib/components/training/VolumeBars.svelte';
   import WeekSummary from '$lib/components/training/WeekSummary.svelte';
@@ -56,30 +55,23 @@
           <p class="muted small">{m.training_quality({ rpe: quality.setsMissingRpe, warmups: quality.probableWarmups })}</p>
         {/if}
       </section>
+      {#if data.next}<NextSession next={data.next} proposals={data.proposals.filter((p) => p.routineId === data.next?.routineId)} readonly={data.readonly} />{:else if current && advice.length}<NextLoads ready={readyToRaise(advice)} />{/if}
+      {#if data.latest}<ReviewFocus review={data.latest} area="training" />{/if}
+    </div>
+    <div class="column">
       <section class="card">
         <h2>{m.training_week_workouts()}</h2>
         {#if data.workouts.length}<WorkoutList workouts={data.workouts} {reviewed} />{:else}<p class="muted">{m.training_no_data()}</p>{/if}
       </section>
+      {#if current && insights.length}<Insights {insights} />{/if}
+      {#if current}<RoutineChanges proposals={data.proposals.filter((p) => p.routineId !== data.next?.routineId)} readonly={data.readonly} />{/if}
+      {#if volume.some((v) => v.sets > 0)}<VolumeBars {volume} />{/if}
       {#if records.length}
         <section class="card">
           <h2>{m.training_prs_title()}</h2>
           <RecordList {records} named />
         </section>
       {/if}
-    </div>
-    <div class="column">
-      {#if data.next}<NextSession next={data.next} />{:else if current && advice.length}<NextLoads ready={readyToRaise(advice)} />{/if}
-      {#if data.latest}<ReviewFocus review={data.latest} area="training" />{/if}
-      {#if current && insights.length}<Insights {insights} />{/if}
-      {#if current && data.proposals.length}
-        <section class="card">
-          <h2>{m.routine_proposals_title()}</h2>
-          {#each data.proposals as proposal (proposal.id)}
-            <RoutineProposal {proposal} readonly={data.readonly} onchange={() => invalidate(METRICS_DEPENDENCY)} />
-          {/each}
-        </section>
-      {/if}
-      {#if volume.some((v) => v.sets > 0)}<VolumeBars {volume} />{/if}
     </div>
   </div>
 {:else}

@@ -456,7 +456,10 @@ export interface NextExercise {
 export interface NextSession {
   routineId: string;
   title: string;
-  lastDate: string;
+  // null: una de su programa que aún no ha hecho
+  lastDate: string | null;
+  // el programa del que sale, si lo sigue
+  program: string | null;
   url: string;
   exercises: NextExercise[];
 }

@@ -11,6 +11,7 @@ import { getDb } from '../db/connection.js';
 import { agentOptIn, hevyConnection, hevyRoutine, hevyStaleWeek, hevyTemplate, hevyWorkout, rhMessage, rhQuestion, routineProposal, weightEntry } from '../db/schema.js';
 import { addAgentReply, recordAgentFoodRefs } from '../queries/agent.js';
 import { createMealEstimate } from '../queries/meal-estimates.js';
+import { createProgram } from '../queries/program.js';
 import { createWeeklyEvaluation, saveUserTargets, upsertWeeklyProposal } from '../queries/weekly.js';
 import { createWorkoutEvaluation } from '../queries/workout.js';
 import { mealPhotos, prepareMealPhoto } from '../services/agent/photos.js';
@@ -57,6 +58,7 @@ export async function logEverything(userId: number, token: string): Promise<void
   const review = createWeeklyEvaluation(userId, '2026-11-30', 'button')!;
   upsertWeeklyProposal(userId, { evaluationId: review.id, kind: 'targets', subject: '', payload: { kcal: 2100, proteinG: 150, fatG: 70, carbsG: 202.5, reason: 'r' }, hevyDerived: false });
   createWorkoutEvaluation(userId, 'w-purge', 'button');
+  createProgram(userId, { days: 3, minutes: 60, goal: 'muscle', focus: [], notes: null });
 }
 
 /** cada tabla del titular con al menos una fila suya; devuelve su daemon (con el run reclamado) */

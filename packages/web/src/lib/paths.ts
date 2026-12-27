@@ -8,6 +8,7 @@ export const RECIPES_PATH = '/food/recipes';
 export const TRAINING_PATH = '/training';
 export const WORKOUTS_PATH = '/training/workouts';
 export const EXERCISES_PATH = '/training/exercises';
+export const PROGRAM_PATH = '/training/program';
 // un entreno o un ejercicio: su id de hevy va en la query, nunca en la ruta (el access log registra rutas)
 const WORKOUT_PATH = '/training/workout';
 const EXERCISE_PATH = '/training/exercise';

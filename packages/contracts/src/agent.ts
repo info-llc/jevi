@@ -3,13 +3,13 @@
 import type { FoodRef, FoodSource, MealSlot, MealStatus, Nutrients } from './nutrition.js';
 
 // clases de run (rh_run.kind): ping tras confirmar la máquina, meal por cada estimación, weekly por cada revisión semanal,
-// workout por cada evaluación de un entreno
-export const AGENT_RUN_KINDS = ['ping', 'meal', 'weekly', 'workout'] as const;
+// workout por cada evaluación de un entreno, program por cada programa pedido
+export const AGENT_RUN_KINDS = ['ping', 'meal', 'weekly', 'workout', 'program'] as const;
 export type AgentRunKind = (typeof AGENT_RUN_KINDS)[number];
 
-// a qué apunta rh_run.subject_id: una estimación de comida, una revisión semanal (weekly_evaluation) o la evaluación de un
-// entreno (workout_evaluation)
-export const AGENT_SUBJECT_KINDS = ['meal_estimate', 'week', 'workout'] as const;
+// a qué apunta rh_run.subject_id: una estimación de comida, una revisión semanal (weekly_evaluation) la evaluación de un
+// entreno (workout_evaluation) o un programa (training_program)
+export const AGENT_SUBJECT_KINDS = ['meal_estimate', 'week', 'workout', 'program'] as const;
 export type AgentSubjectKind = (typeof AGENT_SUBJECT_KINDS)[number];
 
 // cómo llega una comida al agente: texto, dictado del teclado o foto (la foto, con @platform/media)

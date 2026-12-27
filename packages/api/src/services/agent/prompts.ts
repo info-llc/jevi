@@ -8,10 +8,10 @@ import type { PromptComposer, SegmentPrompts } from '@platform/runner-host';
 import type { QuestionRow } from '@platform/runner-host';
 import { DEFAULT_LOCALE, WEEKLY_EVAL_LIMITS, type AgentRunKind, type Locale } from '@jevi/contracts';
 import { getUser } from '../../queries/users.js';
-import { AGENT_TOOL, WEEKLY, WORKOUT, type AgentToolName } from '../../constants.js';
+import { AGENT_TOOL, PROGRAM, WEEKLY, WORKOUT, type AgentToolName } from '../../constants.js';
 import type { AgentExt, AgentRun } from './host.js';
 
-export const AGENT_PROMPT_VERSION: Readonly<Record<AgentRunKind, string>> = { ping: 'ping/1', meal: 'meal/1', weekly: 'weekly/4', workout: 'workout/3' };
+export const AGENT_PROMPT_VERSION: Readonly<Record<AgentRunKind, string>> = { ping: 'ping/1', meal: 'meal/1', weekly: 'weekly/4', workout: 'workout/3', program: 'program/1' };
 // el input con el que onResult re-encola un turno que acabó sin su artefacto: lo escribe jevi, no el titular
 export const AGENT_REQUEUE_INPUT = 'jevi:requeue';
 
@@ -137,7 +137,29 @@ const workoutSteps = (facts: PromptFacts): string =>
     .filter(Boolean)
     .join(PARAGRAPH);
 
-const STEPS: Readonly<Record<AgentRunKind, (facts: PromptFacts) => string>> = { ping: pingSteps, meal: mealSteps, weekly: weeklySteps, workout: workoutSteps };
+// program/1: el agente elige; el código comprueba y pone los pesos
+const programSteps = (facts: PromptFacts): string =>
+  [
+    'Task: design a strength-training program for the user: the workouts of one week, repeated and progressed for several weeks. If they approve it, jevi creates each day as a routine in Hevy.',
+    [
+      `1. Call ${AGENT_TOOL.getContext}, then ${AGENT_TOOL.getProgramBrief}: what the user asks for (days per week, minutes per session, goal, muscles to prioritise and their own notes), how they train now (recent workouts, what jevi recommends on each lift and what it would change in the plan) and the exercises you can use.`,
+      `2. Look closer at what the program will be built on: call ${AGENT_TOOL.getExerciseHistory} for the main lifts and ${AGENT_TOOL.getRoutine} for the routines they follow now.`,
+      '3. Design it:',
+      '   - Build on what they already do and like: keep most of the exercises they train often and progress on, replace the ones that stalled or duplicate each other, and bring in a new one only for a reason.',
+      '   - Use only exercises from the brief, by templateId. Prefer the ones with sessions; respect their notes (an injury, equipment they lack).',
+      '   - Train each large muscle about twice a week when the days allow it, spread its sets, and fix what the insights point out. Put the most demanding lifts first in each day.',
+      '   - Match the goal: muscle, mostly 6 to 15 reps; strength, 3 to 6 on the main lifts with longer rests; balanced, both. When bothSides is true, the user logs both sides together: give reps in that same count.',
+      `   - Keep every day within the minutes asked, warm-ups aside: jevi counts about 45 seconds per set plus its rest, and 90 seconds to set up each exercise.`,
+      `4. Call ${AGENT_TOOL.submitProgram}: a short name, the number of weeks, the rationale (why this program for this user, in plain words), the progression (how to add load or reps week by week and when to take an easier one) and the days in order, each with a short title and its exercises (sets, rep range, rest and, only when it helps, a short note on how to do them). Don't give weights: jevi works out the starting loads from their history.`,
+      `   jevi checks it in code: known exercises, none repeated in a day, weekly sets per muscle within what can be recovered, prioritised muscles getting enough, and the time. Numbers in the texts must be ones you received or ones of the program itself, as digits. If it returns problems, fix exactly those and call it again: you have ${PROGRAM.maxAttempts} attempts. If it is accepted but lists muscles that get few sets, reconsider: a new call replaces the previous one.`,
+    ].join('\n'),
+    askRule(facts, AGENT_TOOL.submitProgram),
+    `${SAFE_TONE} Finish with one short sentence saying the program is ready.`,
+  ]
+    .filter(Boolean)
+    .join(PARAGRAPH);
+
+const STEPS: Readonly<Record<AgentRunKind, (facts: PromptFacts) => string>> = { ping: pingSteps, meal: mealSteps, weekly: weeklySteps, workout: workoutSteps, program: programSteps };
 
 // la tool cuyo éxito cierra cada clase de run
 const RESULT_TOOL: Readonly<Record<AgentRunKind, AgentToolName>> = {
@@ -145,6 +167,7 @@ const RESULT_TOOL: Readonly<Record<AgentRunKind, AgentToolName>> = {
   meal: AGENT_TOOL.proposeMeal,
   weekly: AGENT_TOOL.submitEvaluation,
   workout: AGENT_TOOL.submitWorkoutEvaluation,
+  program: AGENT_TOOL.submitProgram,
 };
 
 // el input del segmento: el titular contestó una pregunta, jevi re-encoló el turno o el titular mandó algo (se lee por

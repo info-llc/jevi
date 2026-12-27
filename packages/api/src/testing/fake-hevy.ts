@@ -13,7 +13,7 @@ const MAX_TEMPLATE_PAGE_SIZE = 100;
 const EPOCH = '1970-01-01T00:00:00Z';
 export const FAKE_SPEC_ETAG = '"spec-v1"';
 // lo que el GET de una rutina trae y su PUT no admite (spec de hevy): el PUT falso los rechaza con 400
-const ROUTINE_READ_ONLY = { routine: ['id', 'created_at', 'updated_at'], exercise: ['index', 'title'], set: ['index'] } as const;
+const ROUTINE_READ_ONLY = { routine: ['id', 'created_at', 'updated_at'], exercise: ['index', 'title', 'pinned_notes'], set: ['index'] } as const;
 const ROUTINE_UPDATE_STEP_MS = 1000;
 
 type Json = Record<string, unknown>;
@@ -65,6 +65,10 @@ export function makeWorkout(id: string, startMs: number, { updatedMs = startMs +
   };
 }
 
+// las notas de un ejercicio, también como fijadas: hevy les da otro id en cada escritura
+let pinned = 0;
+const pinnedOf = (notes: unknown) => (typeof notes === 'string' && notes ? [{ id: `pin-${++pinned}`, content: notes, created_at: iso(Date.now()) }] : []);
+
 // una rutina de hevy como la documenta su GET (sin notas de rutina): por ejercicio un calentamiento y `sets` series
 // efectivas con su peso y rango; campos que jevi no conoce (de la rutina, del ejercicio, de la serie y de su rango) para
 // ver que el PUT los devuelve tal cual. con `notes`, un GET que sí trae las notas de la rutina
@@ -89,6 +93,7 @@ export function makeRoutine(
       exercise_template_id: template,
       superset_id: null,
       tempo: '3-1-1',
+      pinned_notes: pinnedOf(`notas ${template}`),
       sets: [
         { index: 0, type: 'warmup', weight_kg: weightKg / 2, reps: 8, rep_range: null, distance_meters: null, duration_seconds: null, custom_metric: null },
         ...Array.from({ length: sets }, (_, i) => ({
@@ -138,6 +143,13 @@ export function installFakeHevy() {
     inflatedPageCount: null as number | null,
     // los cuerpos de PUT de rutina recibidos, tal cual
     routinePuts: [] as Json[],
+    // las rutinas y carpetas creadas, si el GET de una rutina enseña sus notas y el tope de una cuenta gratis
+    routinePosts: [] as Json[],
+    folders: [] as string[],
+    showsNotes: false,
+    routineLimit: null as number | null,
+    // la creación número n (desde 0) responde 503 después de crearla
+    routinePostFailure: null as number | null,
     // el PUT responde 200 sin aplicar nada (hevy lo ignora)
     routinePutIgnored: false,
     // el siguiente PUT responde `status`, aplicándolo o no
@@ -252,11 +264,43 @@ export function installFakeHevy() {
         id: current.id,
         created_at: current.created_at,
         updated_at: iso(Math.max(Date.now(), Date.parse(current.updated_at!) + ROUTINE_UPDATE_STEP_MS)),
-        exercises: exercises.map((e, index) => ({ ...e, index, title: titleOf(e.exercise_template_id as string), sets: e.sets!.map((set, i) => ({ ...set, index: i })) })),
+        exercises: exercises.map((e, index) => ({ ...e, index, pinned_notes: pinnedOf(e.notes), title: titleOf(e.exercise_template_id as string), sets: e.sets!.map((set, i) => ({ ...set, index: i })) })),
       } as HevyRoutine;
       state.routinePutTransform?.(user.routines[at]!);
     }
     return failure ? c.body(null, failure.status as 503) : c.json({ routine: user.routines[at] });
+  });
+  // crear: la carpeta con su id y la rutina con los suyos; notes solo se guarda si el GET de este hevy las enseña
+  api.post('/routine_folders', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { routine_folder?: { title?: string } } | null;
+    if (!body?.routine_folder?.title) return c.json({ error: 'invalid body' }, 400);
+    state.folders.push(body.routine_folder.title);
+    return c.json({ id: state.folders.length, index: 0, title: body.routine_folder.title, updated_at: iso(Date.now()), created_at: iso(Date.now()) }, 201);
+  });
+  api.post('/routines', async (c) => {
+    const user = c.get('user');
+    if (state.routineLimit !== null && user.routines.length >= state.routineLimit) return c.json({ error: 'routine-limit-exceeded' }, 403);
+    const body = (await c.req.json().catch(() => null)) as { routine?: Json & { notes?: string; exercises?: (Json & { sets?: Json[] })[] } } | null;
+    const exercises = body?.routine?.exercises;
+    if (!body?.routine?.title || !Array.isArray(exercises) || exercises.some((e) => typeof e.exercise_template_id !== 'string' || !Array.isArray(e.sets))) return c.json({ error: 'invalid body' }, 400);
+    state.routinePosts.push(body as Json);
+    const { notes, ...routine } = body.routine;
+    const at = iso(Date.now());
+    const created = {
+      ...routine,
+      ...(state.showsNotes && notes !== undefined ? { notes } : {}),
+      id: `rt-new-${state.routinePosts.length}`,
+      created_at: at,
+      updated_at: at,
+      exercises: exercises.map((e, index) => ({ ...e, index, pinned_notes: pinnedOf(e.notes), title: [...BUILTIN_TEMPLATES, ...user.templates].find((t) => t.id === e.exercise_template_id)?.title ?? null, sets: e.sets!.map((set, i) => ({ ...set, index: i })) })),
+    } as HevyRoutine;
+    user.routines.push(created);
+    // la crea, pero la respuesta no llega
+    if (state.routinePostFailure !== null && state.routinePostFailure-- === 0) {
+      state.routinePostFailure = null;
+      return c.body(null, 503);
+    }
+    return c.json({ routine: created }, 201);
   });
   api.get('/exercise_templates', (c) => pageOf(state.inflatedPageCount, c, [...BUILTIN_TEMPLATES, ...c.get('user').templates], MAX_TEMPLATE_PAGE_SIZE, 'exercise_templates'));
   api.get('/exercise_templates/:id', (c) => {

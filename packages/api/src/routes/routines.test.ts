@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, test } from 'node:test';
 import { eq } from 'drizzle-orm';
-import type { RoutineProposalView } from '@jevi/contracts';
+import type { RoutineProposalsResponse, RoutineProposalView } from '@jevi/contracts';
 import app from '../app.js';
 import { getDb } from '../db/connection.js';
 import { hevyConnection, routineProposal, users } from '../db/schema.js';
@@ -15,8 +15,8 @@ import { linkHevyAccount } from '../services/hevy/connect.js';
 import { hevySyncIdle, syncHevy } from '../services/hevy/sync.js';
 import { makeRoutine, makeWorkout } from '../testing/fake-hevy.js';
 import { testUser } from '../testing/hevy-env.js';
-import { BENCH, cookie, NEXT_KG, routineTestEnv, SQUAT } from '../testing/routine-env.js';
-import { HEVY_PUT_KEEPS_ROUTINE_NOTES, HEVY_ROUTINE_URL, HEVY_ROUTINE_WRITE } from '../constants.js';
+import { BENCH, cookie, NEXT_KG, routineTestEnv, SQUAT, WRITE } from '../testing/routine-env.js';
+import { HEVY_ROUTINE_URL, HEVY_ROUTINE_WRITE } from '../constants.js';
 
 const { fake, cleanup, now, DAY, proposalsOf, decide, decided, progressing, puts } = routineTestEnv('jevi-routines-');
 after(cleanup);
@@ -68,7 +68,7 @@ test('aplicar: GET, PUT del cuerpo entero sin los campos de solo lectura y con l
     {
       routine: {
         ...routine,
-        exercises: exercises.map(({ index: _index, title: _title, sets, ...exercise }) => ({
+        exercises: exercises.map(({ index: _index, title: _title, pinned_notes: _pinned, sets, ...exercise }) => ({
           ...exercise,
           sets: sets.map(({ index: _i, ...set }) => (exercise.exercise_template_id === BENCH && set.type === 'normal' ? { ...set, weight_kg: NEXT_KG } : set)),
         })),
@@ -81,7 +81,9 @@ test('aplicar: GET, PUT del cuerpo entero sin los campos de solo lectura y con l
   assert.ok(Date.parse(current.updated_at!) > Date.parse(before.updated_at as string));
   const bench = current.exercises!.find((e) => e.exercise_template_id === BENCH)!;
   assert.deepEqual(bench.sets!.map((set) => set.weight_kg), [50, NEXT_KG, NEXT_KG, NEXT_KG], 'el calentamiento no cambia');
-  assert.deepEqual(current.exercises!.find((e) => e.exercise_template_id === SQUAT), before.exercises[1]);
+  // las notas fijadas cambian de id en cada escritura de hevy
+  const unpinned = (exercise: object | undefined) => ({ ...exercise, pinned_notes: null });
+  assert.deepEqual(unpinned(current.exercises!.find((e) => e.exercise_template_id === SQUAT)), unpinned(before.exercises[1]));
   const row = getDb().select().from(routineProposal).where(eq(routineProposal.id, applied.id)).get()!;
   assert.deepEqual(JSON.parse(row.hevyResponseJson!), current, 'la rutina del re-GET se guarda con la propuesta');
   assert.deepEqual(JSON.parse(row.hevyBeforeJson!), before, 'y la del GET de antes del PUT, para restore-routine');
@@ -91,18 +93,38 @@ test('aplicar: GET, PUT del cuerpo entero sin los campos de solo lectura y con l
   assert.equal((await decide(user.token, applied, 'dismiss')).status, 409);
   await syncHevy(user.userId);
   assert.deepEqual((await proposalsOf(user.token)).map((p) => [p.id, p.status]), [[applied.id, 'applied']], 'la rutina ya pide 102,5 kg: nada nuevo');
-  assert.equal(fake.count('POST /api.hevyapp.com/v1/routines'), 0, 'jevi nunca crea rutinas');
+  assert.equal(fake.count('POST /api.hevyapp.com/v1/routines'), 0, 'aplicar un cambio no crea rutinas');
 });
 
-test('una rutina cuyo GET no trae sus notas (como documenta la spec) no se escribe: el PUT podría borrarlas', async () => {
-  assert.equal(HEVY_PUT_KEEPS_ROUTINE_NOTES, false, 'hasta la prueba en vivo');
+test('una rutina cuyo GET no trae sus notas (como documenta la spec) se escribe sin ellas: hevy las conserva', async () => {
   const user = await progressing('no-notes', { notes: null });
   assert.equal('notes' in fake.routine(user.hevyUser, user.routineId)!, false);
+  assert.equal((await decided(user.token, user.proposal)).status, 'applied');
+  assert.ok(!('notes' in (fake.state.routinePuts.at(-1) as { routine: object }).routine));
+});
+
+test('varias sobre la misma rutina, en una sola escritura; de dos rutinas o con una ya cambiada, ninguna', async () => {
+  const sub = 'batch';
+  const hevyUser = `h-${sub}`;
+  fake.addUser(hevyUser);
+  const lifts = [{ template: BENCH, weightKg: 100, repMin: 3, repMax: 5 }, { template: SQUAT, weightKg: 100, repMin: 3, repMax: 5 }];
+  fake.setRoutines(hevyUser, [makeRoutine('rt-batch', lifts), makeRoutine('rt-batch-2', lifts)]);
+  fake.putWorkout(hevyUser, makeWorkout('batch-1', now - 4 * DAY));
+  fake.putWorkout(hevyUser, makeWorkout('batch-2', now - DAY));
+  const { userId, token } = testUser(sub);
+  assert.equal(await linkHevyAccount(userId, fake.code(hevyUser), false), 'connected');
+  await hevySyncIdle();
+  const proposals = await proposalsOf(token);
+  assert.equal(proposals.length, 4);
+  const apply = (list: { id: number; updatedAt: number }[]) =>
+    app.request('/api/routines/proposals/apply', { method: 'POST', headers: { ...cookie(token), ...WRITE }, body: JSON.stringify({ proposals: list.map(({ id, updatedAt }) => ({ id, updatedAt })) }) });
+  const mine = proposals.filter((p) => p.routineId === 'rt-batch');
   const sent = puts();
-  const failed = await decided(user.token, user.proposal);
-  assert.deepEqual([failed.status, failed.failure], ['failed', 'shape']);
-  assert.equal(puts(), sent, 'ningún PUT');
-  assert.equal(getDb().select().from(routineProposal).where(eq(routineProposal.id, failed.id)).get()?.hevyBeforeJson, null, 'sin PUT no hay rutina de antes');
+  assert.deepEqual([(await apply(proposals)).status, (await apply([mine[0]!, { ...mine[1]!, updatedAt: 1 }])).status, (await apply([])).status, puts() - sent], [409, 409, 400, 0]);
+  const res = await apply(mine);
+  assert.equal(res.status, 200);
+  assert.deepEqual([((await res.json()) as RoutineProposalsResponse).proposals.map((p) => p.status), puts() - sent], [['applied', 'applied'], 1]);
+  assert.deepEqual(fake.routine(hevyUser, 'rt-batch')!.exercises!.map((e) => e.sets!.at(-1)!.weight_kg), [NEXT_KG, NEXT_KG]);
 });
 
 test('lo que tocaría más de lo que dice el cambio ni se propone ni se escribe (series en rampa)', async () => {
