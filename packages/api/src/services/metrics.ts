@@ -8,6 +8,7 @@ import { z } from 'zod';
 import {
   addDays,
   DEFAULT_GOAL,
+  DEFAULT_TIMEZONE,
   EMPTY_BODY_PROFILE,
   EXERCISE_TYPES,
   localDate,
@@ -30,6 +31,7 @@ import {
   type WorkoutBundle,
 } from '@jevi/contracts';
 import {
+  ADVICE_HISTORY_DAYS,
   buildWeekBundle,
   buildWorkoutBundle,
   checkTargets,
@@ -48,7 +50,7 @@ import {
   type WorkoutInput,
 } from '@jevi/metrics';
 import { listDayIntakes, listDayLogs, listMetricsRoutines, listMetricsTemplates, listMetricsWorkouts } from '../queries/metrics.js';
-import { getBodyProfile } from '../queries/users.js';
+import { getBodyProfile, getUser } from '../queries/users.js';
 import { listEffectiveWeights } from '../queries/weights.js';
 import { getUserGoal, saveUserTargets, type SeenProposal } from '../queries/weekly.js';
 import type { UserGoalRow } from '../db/schema.js';
@@ -165,6 +167,15 @@ export function loadHistory(userId: number, timezone: string, from: string, to: 
     weights,
     days: daysOf(userId, from, to),
   };
+}
+
+/** el historial con el que el consejo es el mismo en cualquier pantalla (ADVICE_HISTORY_DAYS) */
+export const adviceHistory = (userId: number, timeZone: string, today: string): History => loadHistory(userId, timeZone, addDays(today, -ADVICE_HISTORY_DAYS), today);
+
+/** hoy en la zona del titular */
+export function localDay(userId: number, now: number): { today: string; timeZone: string } {
+  const timeZone = getUser(userId)?.timezone ?? DEFAULT_TIMEZONE;
+  return { today: localDate(now, timeZone), timeZone };
 }
 
 /** la semana iso de `weekStart` vista hoy (o al acabar, si ya acabó), con el historial que pide el motor */

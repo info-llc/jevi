@@ -23,14 +23,14 @@ const routine = routineOf([
 test('los campos de solo lectura son los del GET que el PUT no admite', () => {
   assert.deepEqual(Object.fromEntries(Object.entries(ROUTINE_READ_ONLY).map(([level, keys]) => [level, [...keys].sort()])), {
     routine: ['created_at', 'id', 'updated_at'],
-    exercise: ['index', 'title'],
+    exercise: ['index', 'pinned_notes', 'title'],
     set: ['index'],
   });
 });
 
 test('el cuerpo va en el orden de index, con el rango nuevo solo en las series efectivas y lo desconocido tal cual', () => {
   assert.deepEqual(exerciseState(routine, 'A'), { weightKg: 60, repMin: 8, repMax: 10, restSeconds: 90 });
-  const put = routinePutBody(routine, 'A', { ...NO_CHANGE, repMax: 11, restSeconds: 120 });
+  const put = routinePutBody(routine, [{ exerciseId: 'A', change: { ...NO_CHANGE, repMax: 11, restSeconds: 120 } }]);
   assert.deepEqual(put, {
     body: {
       routine: {
@@ -55,26 +55,26 @@ test('el cuerpo va en el orden de index, con el rango nuevo solo en las series e
 test('no hay cuerpo si el cambio tocaría más de lo que dice: series en rampa, el ejercicio dos veces, sin rango o rangos mezclados', () => {
   const ramping = routineOf([{ exercise_template_id: 'A', sets: [set(0, 'normal', 60, RANGE), set(1, 'normal', 70, RANGE), set(2, 'normal', 80, RANGE)] }]);
   assert.deepEqual(routineChangeIssues(ramping, 'A', { ...NO_CHANGE, weightKg: 82.5 }), ['mixed_weights']);
-  assert.deepEqual(routinePutBody(ramping, 'A', { ...NO_CHANGE, weightKg: 82.5 }), { failure: 'unsupported' }, '60/70/80 no pasan a 82,5');
-  assert.ok('body' in routinePutBody(ramping, 'A', { ...NO_CHANGE, repMax: 12 }), 'el rango sí: todas comparten 8-10');
+  assert.deepEqual(routinePutBody(ramping, [{ exerciseId: 'A', change: { ...NO_CHANGE, weightKg: 82.5 } }]), { failure: 'unsupported' }, '60/70/80 no pasan a 82,5');
+  assert.ok('body' in routinePutBody(ramping, [{ exerciseId: 'A', change: { ...NO_CHANGE, repMax: 12 } }]), 'el rango sí: todas comparten 8-10');
 
   const backOff = routineOf([
     { exercise_template_id: 'A', sets: [set(0, 'normal', 100, RANGE)] },
     { exercise_template_id: 'A', sets: [set(0, 'normal', 80, RANGE)] },
   ]);
-  assert.deepEqual(routinePutBody(backOff, 'A', { ...NO_CHANGE, restSeconds: 90 }), { failure: 'unsupported' }, 'una aparición de descarga del mismo ejercicio');
+  assert.deepEqual(routinePutBody(backOff, [{ exerciseId: 'A', change: { ...NO_CHANGE, restSeconds: 90 } }]), { failure: 'unsupported' }, 'una aparición de descarga del mismo ejercicio');
 
   const fixedReps = routineOf([{ exercise_template_id: 'A', sets: [set(0, 'normal', 60, RANGE), set(1, 'normal', 60, null)] }]);
   assert.deepEqual(routineChangeIssues(fixedReps, 'A', { ...NO_CHANGE, repMax: 12 }), ['mixed_ranges'], 'una serie de repeticiones fijas');
-  assert.ok('body' in routinePutBody(fixedReps, 'A', { ...NO_CHANGE, weightKg: 62.5 }), 'el peso sí: todas a 60');
+  assert.ok('body' in routinePutBody(fixedReps, [{ exerciseId: 'A', change: { ...NO_CHANGE, weightKg: 62.5 } }]), 'el peso sí: todas a 60');
 
   const mixed = routineOf([{ exercise_template_id: 'A', sets: [set(0, 'normal', 60, RANGE), set(1, 'failure', 60, { start: 6, end: 8 })] }]);
-  assert.deepEqual(routinePutBody(mixed, 'A', { ...NO_CHANGE, repMin: 6 }), { failure: 'unsupported' });
+  assert.deepEqual(routinePutBody(mixed, [{ exerciseId: 'A', change: { ...NO_CHANGE, repMin: 6 } }]), { failure: 'unsupported' });
 
-  assert.deepEqual(routinePutBody(routine, 'Z', { ...NO_CHANGE, restSeconds: 30 }), { failure: 'shape' }, 'el ejercicio no está');
+  assert.deepEqual(routinePutBody(routine, [{ exerciseId: 'Z', change: { ...NO_CHANGE, restSeconds: 30 } }]), { failure: 'shape' }, 'el ejercicio no está');
   const warmups = routineOf([{ exercise_template_id: 'W', sets: [set(0, 'warmup', 20, null)] }]);
   assert.deepEqual(routineChangeIssues(warmups, 'W', { ...NO_CHANGE, weightKg: 25 }), ['no_working_sets']);
-  assert.ok('body' in routinePutBody(warmups, 'W', { ...NO_CHANGE, restSeconds: 30 }), 'el descanso sí');
+  assert.ok('body' in routinePutBody(warmups, [{ exerciseId: 'W', change: { ...NO_CHANGE, restSeconds: 30 } }]), 'el descanso sí');
 });
 
 test('límites de un cambio: paso de peso max(5 kg, 10 %), peso que cambiar, rango resultante 1-50 y descanso', () => {
@@ -94,7 +94,7 @@ test('límites de un cambio: paso de peso max(5 kg, 10 %), peso que cambiar, ran
   assert.deepEqual(check({ restSeconds: 601 }), ['rest_bounds']);
   assert.deepEqual(check({ restSeconds: -1, weightKg: 130 }), ['weight_step', 'rest_bounds']);
   const uniform = routineOf([{ exercise_template_id: 'A', sets: [set(0, 'normal', 60, RANGE), set(1, 'normal', 60, RANGE)] }]);
-  assert.deepEqual(routinePutBody(uniform, 'A', { ...NO_CHANGE, weightKg: 70 }), { failure: 'unsupported' }, 'el cuerpo del PUT lo vuelve a comprobar');
+  assert.deepEqual(routinePutBody(uniform, [{ exerciseId: 'A', change: { ...NO_CHANGE, weightKg: 70 } }]), { failure: 'unsupported' }, 'el cuerpo del PUT lo vuelve a comprobar');
   const bodyweight = routineOf([{ exercise_template_id: 'P', sets: [set(0, 'normal', null, RANGE)] }]);
   assert.deepEqual(routineChangeIssues(bodyweight, 'P', { ...NO_CHANGE, weightKg: 5 }), ['no_weight']);
 });

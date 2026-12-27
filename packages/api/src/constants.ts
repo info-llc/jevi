@@ -10,13 +10,14 @@ import {
   MEAL_LIBRARY_ERRORS,
   MEAL_PHOTO_MAX_BYTES,
   NUTRITION_ERRORS,
+  PROGRAM_ERRORS,
   ROUTINE_ERRORS,
   type AgentError,
   type AgentRunKind,
   type Goal,
 } from '@jevi/contracts';
 
-export const VERSION = '26w52k';
+export const VERSION = '26w52l';
 export const APP_NAME = 'jevi';
 
 // cookies __Host-: solo https, path / y sin domain, así ningún subdominio hermano de *.mier.info las planta
@@ -125,18 +126,14 @@ export const HEVY_ID_MAX_CHARS = 64;
 // la escritura de rutinas en hevy (HEVY_ROUTINE_WRITE): apagada salvo on; un valor desconocido cuenta como off
 export const HEVY_ROUTINE_WRITE = { on: 'on', off: 'off' } as const;
 export type HevyRoutineWrite = (typeof HEVY_ROUTINE_WRITE)[keyof typeof HEVY_ROUTINE_WRITE];
-// la spec documenta notes en el cuerpo del PUT de una rutina pero no en su GET: si el PUT reemplaza la rutina entera,
-// escribirla sin ellas las borraría (y jevi nunca las vio para restaurarlas). mientras sea false, una rutina cuyo GET
-// no trae notes no se escribe (failed shape); la prueba en vivo de CLAUDE.md decide si pasa a true
-export const HEVY_PUT_KEEPS_ROUTINE_NOTES = false;
 // probe-routine --put solo escribe en una rutina con esta marca en el título: la copia desechable de la prueba en vivo
 export const HEVY_PROBE_TITLE_MARK = '[jevi-probe]';
 // escritura de rutinas (j6a): cada PUT de rutina gasta además un hueco de su propio presupuesto entre todos (plan §6: ≤ 18
 // por 5 min) y uno del tope del titular; ninguno espera (sin hueco, 429 y la propuesta sigue). cada aplicación son un GET,
 // el PUT y el GET que lo verifica, del presupuesto general
 export const HEVY_ROUTINE_PUT_BUDGET = { global: { requests: 18, windowMs: 5 * 60_000 }, perUser: { max: 6, windowMs: 5 * 60_000 } } as const;
-// las propuestas de código ya decididas se enseñan 14 días
-export const ROUTINE_PROPOSALS = { shownMs: 14 * 24 * 60 * 60_000 } as const;
+// las propuestas de código ya decididas se enseñan 14 días; maxAtOnce, las de una rutina en una sola escritura
+export const ROUTINE_PROPOSALS = { maxAtOnce: 20, shownMs: 14 * 24 * 60 * 60_000 } as const;
 
 // webhook de la app oauth: hmac-sha256 del cuerpo crudo con el client secret; 200 en < 5 s o reintenta (1, 5 y 15
 // min), así que el mismo workoutId puede llegar varias veces
@@ -265,6 +262,8 @@ export const AUDIT_ACTIONS = [
   'ai.weekly',
   // la evaluación de un entreno pedida (el botón o tras sincronizarse uno nuevo): su cupo
   'ai.workout',
+  // un programa pedido: su cupo
+  'ai.program',
   // el titular marcó una salida de la ia como problemática (el control «informar» de su tarjeta)
   'ai.report',
 ] as const;
@@ -285,6 +284,7 @@ export const API_ERRORS = {
   ...MEAL_LIBRARY_ERRORS,
   ...AGENT_ERRORS,
   ...ROUTINE_ERRORS,
+  ...PROGRAM_ERRORS,
   ...ACCOUNT_ERRORS,
 } as const;
 
@@ -316,6 +316,9 @@ export const ROUTINE_ERROR_STATUS = {
   [API_ERRORS.writeOff]: HTTP_STATUS.conflict,
 } as const;
 export type RoutineApplyError = keyof typeof ROUTINE_ERROR_STATUS;
+// los de crear un programa en hevy (lo creado hasta ahí se queda)
+export const PROGRAM_ERROR_STATUS = { ...ROUTINE_ERROR_STATUS, [API_ERRORS.routineLimit]: HTTP_STATUS.conflict } as const;
+export type ProgramApplyError = keyof typeof PROGRAM_ERROR_STATUS;
 
 // ---------- agentes (j5) ----------
 // la puerta de ia de hevy (términos de hevy: sus datos solo llegan a una ia con su aprobación). none = solo las
@@ -395,6 +398,8 @@ export const AGENT_TOOL = {
   getWorkoutBundle: 'get_workout_bundle',
   getPriorWorkoutEvaluations: 'get_prior_workout_evaluations',
   submitWorkoutEvaluation: 'submit_workout_evaluation',
+  getProgramBrief: 'get_program_brief',
+  submitProgram: 'submit_program',
   // las del kit (questions-lite): preguntar al titular y leer su respuesta
   askUser: RUNNER_HOST_TOOL.ask,
   getAnswer: RUNNER_HOST_TOOL.answer,
@@ -428,6 +433,8 @@ export const AGENT_TOOL_SCOPES: Readonly<Record<AgentToolName, AgentToolScope | 
   get_workout_bundle: AGENT_TOOL_SCOPE.hevy,
   get_prior_workout_evaluations: AGENT_TOOL_SCOPE.hevy,
   submit_workout_evaluation: AGENT_TOOL_SCOPE.hevy,
+  get_program_brief: AGENT_TOOL_SCOPE.hevy,
+  submit_program: AGENT_TOOL_SCOPE.hevy,
   ask_user: AGENT_TOOL_SCOPE.question,
   get_answer: null,
 };
@@ -488,9 +495,18 @@ export const AGENT_KIND = {
     ttlMs: 48 * 60 * 60_000,
     tools: [AGENT_TOOL.getContext, AGENT_TOOL.getExerciseHistory, AGENT_TOOL.getRoutine, AGENT_TOOL.getWorkoutBundle, AGENT_TOOL.getPriorWorkoutEvaluations, AGENT_TOOL.submitWorkoutEvaluation, AGENT_TOOL.askUser, AGENT_TOOL.getAnswer],
   },
+  program: {
+    model: 'opus',
+    health: true,
+    hevy: true,
+    effort: 'high',
+    timeoutMs: 20 * 60_000,
+    ttlMs: 48 * 60 * 60_000,
+    tools: [AGENT_TOOL.getContext, AGENT_TOOL.getExerciseHistory, AGENT_TOOL.getRoutine, AGENT_TOOL.getProgramBrief, AGENT_TOOL.submitProgram, AGENT_TOOL.askUser, AGENT_TOOL.getAnswer],
+  },
 } as const satisfies Record<AgentRunKind, { model: string; effort: RunEffort; timeoutMs: number; ttlMs: number; health: boolean; hevy: boolean; tools: readonly AgentToolName[] }>;
 // orden en que una máquina reclama la cola del titular (choose)
-export const AGENT_KIND_PRIORITY: readonly AgentRunKind[] = ['meal', 'ping', 'workout', 'weekly'];
+export const AGENT_KIND_PRIORITY: readonly AgentRunKind[] = ['meal', 'ping', 'workout', 'program', 'weekly'];
 // preguntas al titular por run (ask_user): una basta para aclarar; su caducidad es la del kit (QUESTION_TTL_MS)
 export const AGENT_QUESTIONS_PER_RUN = 1;
 // las últimas tools de jevi que enseña el feed en vivo de un run
@@ -527,6 +543,8 @@ export const WORKOUT = {
   priorEvaluations: 3,
   maxAttempts: 3,
 } as const;
+// un programa de entreno: tres pedidos por titular en 24 h y los intentos de submit_program
+export const PROGRAM = { dailyQuota: 3, quotaWindowMs: 24 * 60 * 60_000, maxAttempts: 5 } as const;
 // lo que se enseña de un ejercicio en su página: las notas de las últimas revisiones y evaluaciones de cada clase
 export const LIFT_NOTES = { reviews: 12, shown: 3 } as const;
 // el lint de una evaluación: un número citado vale si está a un 1 % de uno del bundle (o es uno suyo redondeado), y

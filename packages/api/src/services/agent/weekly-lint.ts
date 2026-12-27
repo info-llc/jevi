@@ -124,6 +124,14 @@ export function citableOf(sent: LintSent, extra: unknown = null): Citable {
   return { numbers: [...sentLeaves.numbers, ...extraLeaves.numbers], literals, ids };
 }
 
+/** lo que se puede citar de unos datos cualesquiera (lo que recibió y lo que propone el agente): sus números y fechas, y
+ *  sus textos enteros como literales (el nombre de un ejercicio puede llevar cifras) */
+export function citableData(data: unknown): Citable {
+  const found = { numbers: [] as number[], strings: [] as string[] };
+  leaves(data, found);
+  return { numbers: found.numbers, literals: [...new Set(found.strings)].filter((text) => /\d/.test(text)).sort((a, b) => b.length - a.length), ids: new Set() };
+}
+
 /** los problemas de los números de un texto ya limpio y en nfkc: dígitos no ascii, grupos de miles y números que no se
  *  pueden citar (por su ordinal) */
 export function lintNumbers(path: string, value: string, citable: Citable): LintIssue[] {

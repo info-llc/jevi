@@ -71,6 +71,13 @@
       "when": 1797867192628,
       "tag": "0009_delete_reauth",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1798398353655,
+      "tag": "0010_training_program",
+      "breakpoints": true
     }
   ]
 }

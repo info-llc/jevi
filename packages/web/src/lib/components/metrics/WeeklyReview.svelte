@@ -6,14 +6,14 @@
   // (también tras enviar la evaluación: aún pueden llegar propuestas), el estado se sondea cada vez más despacio y su
   // feed en vivo enseña qué va haciendo; si pregunta algo, el formulario espera al titular sin sondear
   import { invalidate } from '$app/navigation';
-  import { NUTRITION_ERRORS, ROUTINE_ERRORS, type AgentError, type WeeklyProposalView, type WeeklyStatusResponse } from '@jevi/contracts';
+  import type { AgentError, WeeklyProposalView, WeeklyStatusResponse } from '@jevi/contracts';
   import { m } from '$lib/paraglide/messages';
   import { api, apiErrorCode } from '$lib/api';
   import { AGENT_ERROR_TEXT, AGENT_POLL_MS, aiLabel, backoff, poll } from '$lib/agent';
   import { grams, kcal } from '$lib/nutrition';
   import { currentWeek, METRICS_DEPENDENCY, shiftWeek, TARGET_ISSUE_LABELS, targetIssues, WEEK_PARAM } from '$lib/metrics';
   import { AGENT_SETTINGS_PATH } from '$lib/paths';
-  import { routineChangeLines, writingRoutines } from '$lib/routines';
+  import { ROUTINE_ERROR_TEXT, routineChangeLines, writingRoutines } from '$lib/routines';
   import AgentQuestion from '$lib/components/AgentQuestion.svelte';
   import RunFeed from '$lib/components/RunFeed.svelte';
   import EvaluationReport from './EvaluationReport.svelte';
@@ -23,15 +23,6 @@
 
   const CLOSED_ERROR = 'closed';
   const STATUS_LABELS = { confirmed: m.weekly_status_confirmed, dismissed: m.weekly_status_dismissed } as const;
-  // escribir un cambio de rutina en hevy al aceptarlo
-  const ROUTINE_ERROR_TEXT: Readonly<Record<string, () => string>> = {
-    [ROUTINE_ERRORS.hevyUnavailable]: m.routine_error_hevy_unavailable,
-    [ROUTINE_ERRORS.hevyDisconnected]: m.routine_error_hevy_disconnected,
-    [ROUTINE_ERRORS.hevyGate]: m.routine_error_hevy_gate,
-    [ROUTINE_ERRORS.writeOff]: m.routine_error_hevy_write_off,
-    [NUTRITION_ERRORS.rateLimited]: m.rate_limited,
-  };
-
   // lo de la carga hasta que una acción o el sondeo lo sustituyen (y de nuevo al cambiar de semana)
   let status = $derived(initial);
   let busy = $state(false);

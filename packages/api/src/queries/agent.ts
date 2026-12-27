@@ -23,6 +23,7 @@ import {
   runnerNotice,
   weeklyEvaluation,
   weeklyProposal,
+  trainingProgram,
   workoutEvaluation,
   type RunnerNoticeRow,
 } from '../db/schema.js';
@@ -168,6 +169,7 @@ export const purgeAiData = (userId: number, at = new Date()): AuditCounts =>
       weeklyProposals: tx.delete(weeklyProposal).where(eq(weeklyProposal.userId, userId)).run().changes,
       weeklyEvaluations: tx.delete(weeklyEvaluation).where(eq(weeklyEvaluation.userId, userId)).run().changes,
       workoutEvaluations: tx.delete(workoutEvaluation).where(eq(workoutEvaluation.userId, userId)).run().changes,
+      programs: tx.delete(trainingProgram).where(eq(trainingProgram.userId, userId)).run().changes,
       optIns: tx.delete(agentOptIn).where(eq(agentOptIn.userId, userId)).run().changes,
     };
     tx.insert(deletionLedger).values({ subject: `${DELETION_SUBJECT_USER_PREFIX}${userId}`, scope: AI_SCOPE, at }).onConflictDoNothing().run();

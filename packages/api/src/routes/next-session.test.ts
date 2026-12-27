@@ -55,3 +55,14 @@ test('un ejercicio con lastre de hevy (bodyweight_weighted) cuenta el peso corpo
   const history = (await (await app.request('/api/metrics/exercise?id=DIPS', { headers: cookie(token) })).json()) as ExerciseHistory;
   assert.deepEqual([history.type, history.sessions[0]!.sets[0]!.weightKg, history.sessions[0]!.sets[0]!.loadKg], ['bodyweight_reps', 100, 180]);
 });
+
+test('los cambios de rutina salen solo de las que usa; quien no entrena desde rutinas, de todas', async () => {
+  fake.addUser('h-used');
+  const lift = [{ template: 'BENCH', weightKg: 100, repMin: 3, repMax: 5 }];
+  fake.setRoutines('h-used', [makeRoutine('rt-used', lift), makeRoutine('rt-old', lift)]);
+  [4, 1].forEach((daysAgo) => fake.putWorkout('h-used', { ...makeWorkout(`u${daysAgo}`, now - daysAgo * DAY, { templates: ['BENCH'] }), routine_id: 'rt-used' }));
+  const { userId, token } = testUser('used');
+  assert.equal(await linkHevyAccount(userId, fake.code('h-used'), false), 'connected');
+  await hevySyncIdle();
+  assert.deepEqual((await env.proposalsOf(token)).map((p) => p.routineId), ['rt-used']);
+});

@@ -42,6 +42,7 @@ import {
   weeklyEvaluation,
   weeklyProposal,
   weightEntry,
+  trainingProgram,
   workoutEvaluation,
 } from '../db/schema.js';
 import { config } from '../config.js';
@@ -62,6 +63,7 @@ import recipes from './recipes.js';
 import savedMeals from './saved-meals.js';
 import weekly from './weekly.js';
 import weights from './weights.js';
+import program from './program.js';
 import workouts from './workouts.js';
 import type { AppEnv } from '../app-env.js';
 
@@ -82,6 +84,7 @@ const HEALTH_ROUTERS: readonly [string, Hono<AppEnv>][] = [
   ['/api/saved-meals', savedMeals],
   ['/api/weekly', weekly],
   ['/api/workouts', workouts],
+  ['/api/program', program],
 ];
 
 const WRITE = { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' };
@@ -110,6 +113,7 @@ const OWNED_TABLES = {
   weeklyEvaluations: weeklyEvaluation,
   weeklyProposals: weeklyProposal,
   workoutEvaluations: workoutEvaluation,
+  programs: trainingProgram,
 } as const;
 const PHOTO_SHA = prepareMealPhoto(PHOTO.bytes).sha256;
 const blobs = () => createBlobStore({ root: config.mediaDir });
@@ -166,6 +170,7 @@ test('retirarlo purga en la misma petición solo lo del titular, hevy incluido, 
     weeklyEvaluations: 1,
     weeklyProposals: 1,
     workoutEvaluations: 1,
+    programs: 1,
   });
 
   assert.equal((await withdraw(owner.token)).status, 204);
@@ -181,8 +186,8 @@ test('retirarlo purga en la misma petición solo lo del titular, hevy incluido, 
     audit.map((row) => row.counts),
     [
       {
-        // el peso de hevy y la evaluación del entreno (hevy_derived): la purga de hevy va antes
-        hevy: 2,
+        // el peso de hevy y la evaluación del entreno y el programa (hevy_derived): la purga de hevy va antes
+        hevy: 3,
         mealPhotos: 1,
         mealEstimates: 1,
         agentRuns: 1,
@@ -191,6 +196,7 @@ test('retirarlo purga en la misma petición solo lo del titular, hevy incluido, 
         weeklyProposals: 1,
         weeklyEvaluations: 1,
         workoutEvaluations: 0,
+        programs: 0,
         goals: 1,
         mealItems: 1,
         meals: 1,

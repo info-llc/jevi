@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { after, afterEach, test } from 'node:test';
 import { closeDb } from '../db/connection.js';
-import { probeRoutine } from '../services/routines.js';
+import { createProbeRoutine, probeRoutine } from '../services/routines.js';
 import { makeRoutine } from '../testing/fake-hevy.js';
 import { BENCH, routineTestEnv } from '../testing/routine-env.js';
 import { HEVY_PROBE_TITLE_MARK } from '../constants.js';
@@ -97,6 +97,10 @@ test('el cli: sin id, con otro argumento o una opción desconocida sale con su u
   for (const args of [[], ['a', 'b'], ['--put'], ['--force']]) {
     const usage = run(...args);
     assert.equal(usage.status, 2, args.join(' '));
-    assert.match(usage.stderr, /uso: probe-routine <routineId> \[--put\]/);
+    assert.match(usage.stderr, /uso: probe-routine --create | <routineId> \[--put\]/);
   }
+});
+
+test('--create crea una rutina marcada, la relee y dice si el GET trae sus notas; con varios enlaces no sabe de quién', async () => {
+  assert.equal((await createProbeRoutine()).result, 'not_found', 'varios enlaces activos');
 });

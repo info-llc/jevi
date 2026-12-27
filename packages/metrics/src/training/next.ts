@@ -23,3 +23,16 @@ export function nextRoutine(uses: readonly RoutineUse[], asOf: string): RoutineU
       .sort((a, b) => a.startMs - b.startMs)[0] ?? null
   );
 }
+
+// un programa recién creado manda aunque aún no se haya empezado; después, mientras se siga
+const PROGRAM_GRACE_DAYS = 10;
+
+/** la rutina que sigue en un programa (en el orden de sus días): la de después de la última hecha, o la primera; null si
+ *  el titular lo dejó (ninguna suya en ROTATION_DAYS y ya pasó el margen para empezar) */
+export function nextInProgram(routineIds: readonly string[], uses: readonly RoutineUse[], appliedOn: string, asOf: string): string | null {
+  const last = uses
+    .filter((use) => routineIds.includes(use.routineId) && use.date >= addDays(asOf, -ROTATION_DAYS) && use.date <= asOf)
+    .reduce<RoutineUse | null>((latest, use) => (latest && latest.startMs >= use.startMs ? latest : use), null);
+  if (last) return routineIds[(routineIds.indexOf(last.routineId) + 1) % routineIds.length] ?? null;
+  return asOf <= addDays(appliedOn, PROGRAM_GRACE_DAYS) ? (routineIds[0] ?? null) : null;
+}

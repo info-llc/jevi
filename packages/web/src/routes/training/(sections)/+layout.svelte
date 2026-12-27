@@ -1,8 +1,8 @@
 <script lang="ts">
-  // entreno: la semana, todos los entrenos y los ejercicios, en pestañas; sin hevy conectado, la invitación a hacerlo
+  // entreno: la semana, todos los entrenos, los ejercicios y el programa, en pestañas; sin hevy conectado, la invitación a hacerlo
   import Tabs from '$lib/components/Tabs.svelte';
   import { m } from '$lib/paraglide/messages';
-  import { EXERCISES_PATH, HEVY_SETTINGS_PATH, TRAINING_PATH, WORKOUTS_PATH } from '$lib/paths';
+  import { EXERCISES_PATH, HEVY_SETTINGS_PATH, PROGRAM_PATH, TRAINING_PATH, WORKOUTS_PATH } from '$lib/paths';
   import type { LayoutProps } from './$types';
 
   let { data, children }: LayoutProps = $props();
@@ -11,6 +11,7 @@
     { href: TRAINING_PATH, label: m.training_tab_week },
     { href: WORKOUTS_PATH, label: m.training_tab_workouts },
     { href: EXERCISES_PATH, label: m.training_tab_exercises },
+    { href: PROGRAM_PATH, label: m.training_tab_program },
   ];
 </script>
 

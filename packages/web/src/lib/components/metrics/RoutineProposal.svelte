@@ -4,8 +4,6 @@
   // en la versión vista. sin edición de series: se registran en hevy
   import {
     AGENT_ERRORS,
-    NUTRITION_ERRORS,
-    ROUTINE_ERRORS,
     type RoutineEvidenceSet,
     type RoutineFailure,
     type RoutineProposalStatus,
@@ -15,7 +13,7 @@
   import { getLocale } from '$lib/i18n';
   import { api, apiErrorCode } from '$lib/api';
   import { decimal } from '$lib/nutrition';
-  import { routineChangeLines, writingRoutines } from '$lib/routines';
+  import { ROUTINE_ERROR_TEXT, routineChangeLines, writingRoutines } from '$lib/routines';
 
   let { proposal, readonly, onchange }: { proposal: RoutineProposalView; readonly: boolean; onchange?: () => Promise<void> | void } = $props();
 
@@ -35,15 +33,6 @@
     dismissed: m.weekly_status_dismissed,
     failed: m.routine_status_failed,
   };
-  const ERROR_LABELS: Readonly<Record<string, () => string>> = {
-    [AGENT_ERRORS.closed]: m.weekly_closed,
-    [NUTRITION_ERRORS.rateLimited]: m.rate_limited,
-    [ROUTINE_ERRORS.hevyUnavailable]: m.routine_error_hevy_unavailable,
-    [ROUTINE_ERRORS.hevyDisconnected]: m.routine_error_hevy_disconnected,
-    [ROUTINE_ERRORS.hevyGate]: m.routine_error_hevy_gate,
-    [ROUTINE_ERRORS.writeOff]: m.routine_error_hevy_write_off,
-  };
-
   // lo de la carga hasta que una acción lo sustituye
   let current = $derived(proposal);
   let busy = $state(false);
@@ -69,7 +58,7 @@
     } catch (err) {
       console.error(`[routines] ${what} fallido:`, err);
       const code = apiErrorCode(err);
-      error = (code && ERROR_LABELS[code]?.()) ?? m.error_generic();
+      error = (code && ROUTINE_ERROR_TEXT[code]?.()) ?? m.error_generic();
       if (code === AGENT_ERRORS.closed) await onchange?.();
     } finally {
       busy = false;

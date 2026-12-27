@@ -17,6 +17,7 @@ import {
   weeklyEvaluation,
   weeklyProposal,
   weightEntry,
+  trainingProgram,
   workoutEvaluation,
   type HevyConnection,
 } from '../db/schema.js';
@@ -429,7 +430,7 @@ export const getHevyRoutine = (userId: number, id: string) =>
 
 // toda fila sacada de hevy del titular, conexión y tokens incluidos (y los runs de agentes que vieron un dato de hevy,
 // con su feed en cascada; las propuestas de cambio de rutina con la respuesta de hevy que guardan; las revisiones
-// semanales y propuestas que salieron de ellos y las evaluaciones de entrenos; y los objetivos propios que vinieron
+// semanales y propuestas que salieron de ellos, las evaluaciones de entrenos y los programas; y los objetivos propios que vinieron
 // de una de esas propuestas: se vacían, el objetivo se queda), y su apunte en el ledger de borrados (replay-ledger lo
 // re-aplica tras restaurar un backup, con su `at`). devuelve las filas borradas
 export const purgeHevyData = (userId: number, at = new Date()): number =>
@@ -446,6 +447,7 @@ export const purgeHevyData = (userId: number, at = new Date()): number =>
       tx.delete(weeklyProposal).where(and(eq(weeklyProposal.userId, userId), eq(weeklyProposal.hevyDerived, true))).run(),
       tx.delete(weeklyEvaluation).where(and(eq(weeklyEvaluation.userId, userId), eq(weeklyEvaluation.hevyDerived, true))).run(),
       tx.delete(workoutEvaluation).where(and(eq(workoutEvaluation.userId, userId), eq(workoutEvaluation.hevyDerived, true))).run(),
+      tx.delete(trainingProgram).where(and(eq(trainingProgram.userId, userId), eq(trainingProgram.hevyDerived, true))).run(),
       tx
         .update(userGoal)
         .set({ targets: null, hevyDerived: false })
@@ -471,9 +473,20 @@ export const purgeAllHevyData = (at = new Date()): number =>
       tx.delete(weeklyProposal).where(eq(weeklyProposal.hevyDerived, true)).run(),
       tx.delete(weeklyEvaluation).where(eq(weeklyEvaluation.hevyDerived, true)).run(),
       tx.delete(workoutEvaluation).where(eq(workoutEvaluation.hevyDerived, true)).run(),
+      tx.delete(trainingProgram).where(eq(trainingProgram.hevyDerived, true)).run(),
       tx.update(userGoal).set({ targets: null, hevyDerived: false }).where(eq(userGoal.hevyDerived, true)).run(),
       tx.delete(hevyConnection).run(),
     ].reduce((sum, result) => sum + result.changes, 0);
     tx.insert(deletionLedger).values({ subject: DELETION_SUBJECT_ALL, scope: HEVY_SCOPE, at }).onConflictDoNothing().run();
     return removed;
+  });
+
+/** una rutina que jevi acaba de crear en hevy, en la copia de la sync (la siguiente la confirma) */
+export const addHevyRoutine = (userId: number, hevyUserId: string, routine: { id: string; title: string | null; updatedAt: Date; payloadJson: string }): void =>
+  getDb().transaction((tx) => {
+    assertLinked(userId, hevyUserId, tx);
+    tx.insert(hevyRoutine)
+      .values({ userId, ...routine, syncedAt: new Date() })
+      .onConflictDoNothing()
+      .run();
   });

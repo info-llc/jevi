@@ -15,12 +15,14 @@ import { recordAudit } from '../../queries/audit.js';
 import { getMealEstimate, markMealEstimateRequeued, setMealEstimateModel } from '../../queries/meal-estimates.js';
 import { getWeeklyEvaluation, markWeeklyEvaluationRequeued, moveWeeklyEvaluation, setWeeklyEvaluationModel } from '../../queries/weekly.js';
 import { getWorkoutEvaluation, markWorkoutEvaluationRequeued, moveWorkoutEvaluation, setWorkoutEvaluationModel } from '../../queries/workout.js';
-import { AGENT_KIND, AGENT_KIND_PRIORITY, AGENT_MAX_MACHINES, AGENT_MIN_FEATURES, AGENT_RUN_ERRORS, WEEKLY, WORKOUT } from '../../constants.js';
+import { getProgram, markProgramRequeued, moveProgram, setProgramModel } from '../../queries/program.js';
+import { AGENT_KIND, AGENT_KIND_PRIORITY, AGENT_MAX_MACHINES, AGENT_MIN_FEATURES, AGENT_RUN_ERRORS, PROGRAM, WEEKLY, WORKOUT } from '../../constants.js';
 import { agentAccess, agentToolsFor, photosAllowed, runAccess, runAllowed } from './access.js';
 import { agentHost, type AgentExt, type AgentRun } from './host.js';
 import { expireEstimateOfRun } from './meal-estimates.js';
 import { mealPhotos } from './photos.js';
 import { AGENT_REQUEUE_INPUT, agentPrompts } from './prompts.js';
+import { failProgramOfRun } from './program.js';
 import { cancelAgentRuns } from './revoke.js';
 import { awaitsAnswer, closeHiddenQuestions } from './runs.js';
 import { failEvaluationOfRun } from './weekly.js';
@@ -48,7 +50,7 @@ export const agentToolset = (platformTools: string[]): ToolsetV1 => ({
 export const agentPolicy: HostPolicy<AgentRunKind, AgentExt> = {
   // pending hasta «es mi ordenador» (en el cable, paused)
   machine: (m) => (m.confirmedAt ? MACHINE_STATE.ok : MACHINE_STATE.pending),
-  // meal > ping > workout > weekly; dentro de una clase, el más antiguo (la cola llega ordenada). un run cuyo titular ya
+  // meal > ping > workout > program > weekly; dentro de una clase, el más antiguo (la cola llega ordenada). un run cuyo titular ya
   // no tiene el consentimiento o la puerta que su clase pide no se reclama (null: el claim sale sin trabajo y el
   // arranque o su caducidad lo cierran)
   choose: (queue) => {
@@ -74,7 +76,7 @@ export const agentPolicy: HostPolicy<AgentRunKind, AgentExt> = {
   },
 };
 
-// meal: la propuesta; ping: la respuesta; weekly y workout: la evaluación. sin su artefacto, se re-encola una vez y luego
+// meal: la propuesta; ping: la respuesta; weekly y workout: la evaluación; program: el programa. sin su artefacto, se re-encola una vez y luego
 // falla a la vista
 function mealResult(run: AgentRun, model: string | undefined): ResultDecision {
   const estimate = run.subjectId === null ? null : getMealEstimate(run.userId, run.subjectId);
@@ -133,6 +135,13 @@ const RESULTS: Readonly<Record<AgentRunKind, (run: AgentRun, model: string | und
     move: moveWorkoutEvaluation,
     maxAttempts: WORKOUT.maxAttempts,
   }),
+  program: evaluationResult({
+    get: getProgram,
+    setModel: setProgramModel,
+    markRequeued: markProgramRequeued,
+    move: moveProgram,
+    maxAttempts: PROGRAM.maxAttempts,
+  }),
 };
 
 // el cierre de un run sin su artefacto, por clase
@@ -141,6 +150,7 @@ const CLOSED: Readonly<Record<AgentRunKind, (run: AgentRun) => void>> = {
   ping: () => {},
   weekly: failEvaluationOfRun,
   workout: failWorkoutEvaluationOfRun,
+  program: failProgramOfRun,
 };
 
 export const agentHooks: RunHooks<AgentRunKind, AgentExt> = {

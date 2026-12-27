@@ -68,6 +68,8 @@ const FEED_TOOL_TEXT: Readonly<Record<string, () => string>> = {
   get_workout_bundle: m.agent_feed_tool_workout,
   get_prior_workout_evaluations: m.agent_feed_tool_prior,
   submit_workout_evaluation: m.agent_feed_tool_submit,
+  get_program_brief: m.agent_feed_tool_program_brief,
+  submit_program: m.agent_feed_tool_program,
   ask_user: m.agent_feed_tool_ask,
   get_answer: m.agent_feed_tool_answer,
 };
