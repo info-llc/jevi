@@ -1,12 +1,10 @@
 // métricas de entreno con casos a mano: carga por tipo, e1rm rts y epley, clases de serie, récords con retención,
-// series fraccionarias y zonas, y cada rama de la doble progresión
+// series fraccionarias y zonas
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ExerciseType, SetType } from '@jevi/contracts';
-import { EMPTY_BODY_PROFILE } from '@jevi/contracts';
-import type { History, SetInput, TemplateInput, WorkoutInput } from '../types.js';
+import type { SetInput, TemplateInput } from '../types.js';
 import type { Exposure } from './exposures.js';
-import { progressionFor, routineProgressions } from './progression.js';
 import { personalRecords } from './prs.js';
 import { bestE1rm, classifySets, e1rm, setLoad } from './sets.js';
 import { RP_LANDMARKS, tallyMuscles, volumeZone } from './volume.js';
@@ -120,71 +118,4 @@ test('series fraccionarias: principal 1 y secundario 0,5 por el peso de cada ser
     ['under', 'under', 'maintenance', 'productive', 'productive', 'high', 'high', 'over'],
   );
   assert.equal(volumeZone(0, RP_LANDMARKS.glutes), 'maintenance', 'con mv 0, cero series mantienen');
-});
-
-test('doble progresión: cada motivo de espera y cada propuesta', () => {
-  const range = { templateId: 'syn-t', min: 8, max: 10, hevy_derived: false };
-  const top = (kg: number | null, rpe: number | null = 8, reps = 10) => [set(kg, reps, rpe), set(kg, reps, rpe)];
-  const run = (...sessions: SetInput[][]) => progressionFor(sessions.map((sets) => exposure(sets)), range);
-  const typed = (type: ExerciseType, ...sessions: SetInput[][]) =>
-    progressionFor(
-      sessions.map((sets) => exposure(sets, { type, bodyweight: 80 })),
-      range,
-    );
-
-  assert.deepEqual([run(top(80), top(80))?.action, run(top(80), top(80))?.toKg], ['add_load', 82.5]);
-  assert.equal(run(top(80))?.reason, 'one_exposure');
-  assert.equal(run(top(80), [set(80, 10, 8), set(80, 9, 8)])?.reason, 'below_top');
-  assert.equal(run(top(80), top(80, 9))?.reason, 'rpe_high');
-  assert.equal(run(top(80), top(80, null))?.reason, 'rpe_missing');
-  assert.equal(run(top(80), [set(80, 10, null, 'failure')])?.reason, 'rpe_high', 'un fallo sin rpe es rpe 10');
-  assert.equal(run(top(80), top(82.5))?.reason, 'load_changed');
-  assert.equal(run(top(80), [set(40, 10, 8, 'warmup')])?.reason, 'no_working_sets');
-  assert.deepEqual([typed('reps_only', top(null), top(null))?.action, typed('reps_only', top(null), top(null))?.reps], ['add_rep', 11], 'sin carga que cambiar, +1 repetición');
-  assert.deepEqual([typed('bodyweight_assisted_reps', top(20), top(20))?.action, typed('bodyweight_assisted_reps', top(20), top(20))?.toKg], ['reduce_assistance', 17.5]);
-  assert.equal(typed('bodyweight_assisted_reps', top(0), top(0))?.action, 'add_rep', 'sin asistencia que quitar, una repetición más');
-  assert.equal(typed('bodyweight_reps', top(10), top(10))?.toKg, 12.5, 'con lastre se sube el lastre');
-});
-
-test('doble progresión por rutina: cada rango con su propuesta, el último entreno y las series efectivas de las dos sesiones', () => {
-  const workout = (id: string, date: string, bench: SetInput[]): WorkoutInput => ({
-    id,
-    title: 'W',
-    date,
-    startMs: Date.parse(date),
-    durationMin: 60,
-    exercises: [
-      { templateId: 'syn-bench', title: 'Bench', sets: bench },
-      { templateId: 'syn-squat', title: 'Squat', sets: [set(100, 6, 8), set(100, 6, 8)] },
-    ],
-    hevy_derived: true,
-  });
-  const working = [set(40, 10, null, 'warmup'), set(80, 10, 8), set(80, 10, 7.5)];
-  const history: History = {
-    profile: EMPTY_BODY_PROFILE,
-    templates: [],
-    repRanges: [],
-    workouts: [workout('syn-w-a', '2026-10-01', working), workout('syn-w-b', '2026-10-04', working), workout('syn-w-c', '2026-10-09', [set(80, 9, 8)])],
-    weights: [],
-    days: [],
-  };
-  const ranges = [
-    { templateId: 'syn-bench', min: 8, max: 10, hevy_derived: true, routine: 'syn-r1' },
-    { templateId: 'syn-squat', min: 6, max: 8, hevy_derived: true, routine: 'syn-r1' },
-    { templateId: 'syn-bench', min: 6, max: 10, hevy_derived: true, routine: 'syn-r2' },
-  ];
-  const found = routineProgressions(history, '2026-10-05', ranges);
-  assert.deepEqual(
-    found.map((p) => [p.range.routine, p.progression.action, p.progression.toKg, p.workoutId]),
-    [
-      ['syn-r1', 'add_load', 82.5, 'syn-w-b'],
-      ['syn-r2', 'add_load', 82.5, 'syn-w-b'],
-    ],
-    'la sentadilla no llega a lo alto de su rango; lo posterior a asOf no cuenta',
-  );
-  assert.deepEqual(found[0]!.sessions, [
-    { date: '2026-10-01', sets: [{ weightKg: 80, reps: 10, rpe: 8 }, { weightKg: 80, reps: 10, rpe: 7.5 }] },
-    { date: '2026-10-04', sets: [{ weightKg: 80, reps: 10, rpe: 8 }, { weightKg: 80, reps: 10, rpe: 7.5 }] },
-  ]);
-  assert.deepEqual(routineProgressions(history, '2026-10-09', ranges), [], 'la última sesión se quedó por debajo');
 });

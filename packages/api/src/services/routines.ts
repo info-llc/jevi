@@ -1,4 +1,4 @@
-// las propuestas de cambio de rutina (j6a) y su escritura en hevy. las de código salen de la doble progresión tras cada
+// las propuestas de cambio de rutina (j6a) y su escritura en hevy. las de código salen del consejo de cada ejercicio (@jevi/metrics) tras cada
 // sync, para todos y sin ia; las del agente, de una propuesta semanal confirmada, solo con la puerta de ia de hevy.
 // aplicar, solo cuando el titular lo pide: GET de la rutina; si su updated_at se movió desde la propuesta (o ya no
 // está), superseded sin tocarla; si no, PUT del cuerpo entero (routine-body.ts) y un re-GET que comprueba que el cambio
@@ -11,13 +11,14 @@ import {
   addDays,
   DEFAULT_TIMEZONE,
   localDate,
-  type ProgressionAction,
+  type ExerciseAdvice,
+  type NextSession,
   type RoutineChange,
   type RoutineChangeProposal,
   type RoutineFailure,
   type RoutineProposalView,
 } from '@jevi/contracts';
-import { routineProgressions } from '@jevi/metrics';
+import { ADVICE_HISTORY_DAYS, nextRoutine, ROTATION_DAYS, routineAdvice, type RepRangeInput } from '@jevi/metrics';
 import { getHevyConnection, getHevyRoutine, HevyUnlinkedError, listHevyRoutines, probeRoutineOwners } from '../queries/hevy.js';
 import {
   createAgentRoutineProposal,
@@ -32,16 +33,18 @@ import {
   type NewRoutineProposal,
   type RoutineOutcome,
 } from '../queries/routines.js';
+import { listRoutineUses } from '../queries/metrics.js';
 import { getUser } from '../queries/users.js';
 import { config } from '../config.js';
 import type { SeenProposal } from '../queries/weekly.js';
 import type { RoutineProposalRow, WeeklyProposalRow } from '../db/schema.js';
 import { WindowLimiter } from '../rate-limit.js';
 import { BudgetBusyError } from '../request-budget.js';
-import { API_ERRORS, HEVY_INTERACTIVE_WAIT_MS, HEVY_PROBE_TITLE_MARK, HEVY_PUT_KEEPS_ROUTINE_NOTES, HEVY_ROUTINE_WRITE, HEVY_ROUTINE_PUT_BUDGET, HEVY_ROUTINE_URL, HTTP_STATUS, ROUTINE_PROPOSALS, type RoutineApplyError } from '../constants.js';
+import { AGENT_TEXT_MAX, API_ERRORS, HEVY_INTERACTIVE_WAIT_MS, HEVY_PROBE_TITLE_MARK, HEVY_PUT_KEEPS_ROUTINE_NOTES, HEVY_ROUTINE_WRITE, HEVY_ROUTINE_PUT_BUDGET, HEVY_ROUTINE_URL, HTTP_STATUS, ROUTINE_PROPOSALS, type RoutineApplyError } from '../constants.js';
 import { agentAccess } from './agent/access.js';
+import { oneLine } from './agent/untrusted.js';
 import { HevyHttpError, HevyInvalidGrantError, reserveRoutineWrite, type HevyApi, type HevyRoutinePut } from './hevy/client.js';
-import { exerciseState, ROUTINE_NOTES_KEY, routineChangeIssues, routineDrift, routinePutBody, routinePutShape, writableRoutineSchema, type WritableRoutine } from './hevy/routine-body.js';
+import { exerciseState, plannedReps, ROUTINE_NOTES_KEY, routineChangeIssues, routineDrift, routinePutBody, routinePutShape, workingSets, writableRoutineSchema, type WritableRoutine } from './hevy/routine-body.js';
 import { routineWritesBlocked } from './hevy/spec-drift.js';
 import { hevyAccessToken, hevyApiFor, HevyNotConnectedError } from './hevy/tokens.js';
 import { loadHistory } from './metrics.js';
@@ -49,7 +52,7 @@ import { loadHistory } from './metrics.js';
 const log = createLogger('hevy');
 const WEEKLY_BASIS_PREFIX = 'weekly:';
 const LOAD_EPSILON_KG = 1e-6;
-const REDUCE_ASSISTANCE: ProgressionAction = 'reduce_assistance';
+const DAY_MS = 86_400_000;
 // rutas de una escritura distinta de la enviada que van al log (solo claves, nunca valores)
 const DRIFT_PATHS_LOGGED = 20;
 const NO_CHANGE: RoutineChange = { weightKg: null, repMin: null, repMax: null, restSeconds: null };
@@ -59,7 +62,8 @@ const applying = new Set<number>();
 // las rutinas (`titular:rutina`) con una escritura en curso: dos propuestas sobre la misma no se pisan su updated_at
 const writingRoutines = new Set<string>();
 
-const writesOn = (): boolean => config.hevyRoutineWrite === HEVY_ROUTINE_WRITE.on;
+const routineUrl = (id: string): string => `${HEVY_ROUTINE_URL}${encodeURIComponent(id)}`;
+export const writesOn = (): boolean => config.hevyRoutineWrite === HEVY_ROUTINE_WRITE.on;
 
 export type RoutineApplyResult = { proposal: RoutineProposalView } | { error: RoutineApplyError };
 
@@ -75,7 +79,7 @@ export const routineProposalView = (row: RoutineProposalRow): RoutineProposalVie
   change: row.change,
   before: row.before,
   evidence: row.evidence,
-  url: `${HEVY_ROUTINE_URL}${encodeURIComponent(row.routineId)}`,
+  url: routineUrl(row.routineId),
   updatedAt: row.updatedAt.getTime(),
   appliedAt: row.appliedAt?.getTime() ?? null,
 });
@@ -100,51 +104,97 @@ const parseRoutine = (payloadJson: string): WritableRoutine | null => {
   }
 };
 
-// lo que pide la rutina ya cubre el cambio (el titular lo subió a mano): nada que proponer
-const alreadyAsked = (before: RoutineChange, change: RoutineChange, action: ProgressionAction): boolean => {
-  if (change.repMax !== null) return before.repMax !== null && before.repMax >= change.repMax;
-  if (before.weightKg === null || change.weightKg === null) return false;
-  return action === REDUCE_ASSISTANCE ? before.weightKg <= change.weightKg + LOAD_EPSILON_KG : before.weightKg >= change.weightKg - LOAD_EPSILON_KG;
-};
+// lo que cambia en la rutina según el consejo: el peso y, si la rutina tiene rango, el suyo; null si no hay nada que
+// escribir o la rutina ya lo pide (el titular lo cambió a mano)
+function changeFor(advice: ExerciseAdvice, before: RoutineChange): RoutineChange | null {
+  const ranged = before.repMin !== null && before.repMax !== null;
+  // su rango solo se alarga si el peso no puede subir: el siguiente queda lejos o no hay
+  if (advice.action === 'add_reps') return ranged && (advice.reason === 'step_too_big' || advice.nextKg === null) && advice.repMax > before.repMax! ? { ...NO_CHANGE, repMax: advice.repMax } : null;
+  // otro rango sin rango en la rutina: el peso solo dejaría las repeticiones de antes
+  if (advice.action === 'new_range') return ranged ? { ...NO_CHANGE, weightKg: advice.toKg, repMin: advice.repMin, repMax: advice.repMax } : null;
+  const asked = before.weightKg !== null && (advice.toKg > advice.fromKg ? before.weightKg >= advice.toKg - LOAD_EPSILON_KG : before.weightKg <= advice.toKg + LOAD_EPSILON_KG);
+  return asked ? null : { ...NO_CHANGE, weightKg: advice.toKg };
+}
 
-/** tras una sync: la doble progresión de cada ejercicio con rango de cada rutina guardada, contra los entrenos recientes.
- *  lo que progresa (y la rutina aún no pide) queda propuesto; idempotente por rutina, ejercicio y último entreno */
+// el historial con el que el consejo es el mismo que en las métricas
+const adviceHistory = (userId: number, timeZone: string, today: string) => loadHistory(userId, timeZone, addDays(today, -ADVICE_HISTORY_DAYS), today);
+
+const rangeOf = (templateId: string, state: RoutineChange): RepRangeInput | null =>
+  state.repMin !== null && state.repMax !== null && state.repMin <= state.repMax ? { templateId, min: state.repMin, max: state.repMax, hevy_derived: true } : null;
+
+/** tras una sync: el consejo de cada ejercicio de cada rutina guardada, desde los entrenos recientes. lo que cambia (y la
+ *  rutina aún no pide) queda propuesto; idempotente por rutina, ejercicio y último entreno */
 export function refreshCodeRoutineProposals(userId: number, hevyUserId: string, timeZone: string, now: number): void {
   const today = localDate(now, timeZone);
-  const recent = addDays(today, -ROUTINE_PROPOSALS.recentDays);
-  const ranges = listHevyRoutines(userId).flatMap((row) => {
+  const targets = listHevyRoutines(userId).flatMap((row) => {
     const routine = row.updatedAt ? parseRoutine(row.payloadJson) : null;
     if (!routine) return [];
-    return [...new Set(routine.exercises.map((exercise) => exercise.exercise_template_id))].flatMap((templateId) => {
+    return [...new Set(routine.exercises.map((exercise) => exercise.exercise_template_id))].map((templateId) => {
       const before = exerciseState(routine, templateId)!;
       const title = routine.exercises.find((exercise) => exercise.exercise_template_id === templateId)?.title ?? null;
-      return before.repMin !== null && before.repMax !== null && before.repMin <= before.repMax
-        ? [{ templateId, min: before.repMin, max: before.repMax, hevy_derived: true, row, routine, before, title }]
-        : [];
+      return { templateId, range: rangeOf(templateId, before), row, routine, before, title };
     });
   });
-  if (!ranges.length) return saveCodeRoutineProposals(userId, hevyUserId, [], [...applying]);
-  const history = loadHistory(userId, timeZone, addDays(today, -ROUTINE_PROPOSALS.historyDays), today);
-  const candidates = routineProgressions(history, today, ranges).flatMap(({ range, progression, workoutId, sessions }): NewRoutineProposal[] => {
-    const action = progression.action!;
-    const change = action === 'add_rep' ? { ...NO_CHANGE, repMax: progression.reps } : { ...NO_CHANGE, weightKg: progression.toKg };
+  if (!targets.length) return saveCodeRoutineProposals(userId, hevyUserId, [], [...applying]);
+  const candidates = routineAdvice(adviceHistory(userId, timeZone, today), today, targets).flatMap(({ target, advice, workoutId, sessions }): NewRoutineProposal[] => {
+    const change = changeFor(advice, target.before);
     // lo que no se podría escribir sin tocar más de lo que dice (series en rampa, el ejercicio dos veces) no se propone
-    if (sessions.at(-1)!.date < recent || alreadyAsked(range.before, change, action) || routineChangeIssues(range.routine, range.templateId, change).length) return [];
+    if (!change || routineChangeIssues(target.routine, target.templateId, change).length) return [];
     return [
       {
-        routineId: range.row.id,
-        routineTitle: range.row.title,
-        exerciseId: range.templateId,
-        exerciseTitle: range.title ?? progression.title,
+        routineId: target.row.id,
+        routineTitle: target.row.title,
+        exerciseId: target.templateId,
+        exerciseTitle: target.title ?? advice.title,
         basis: workoutId,
         change,
-        before: range.before,
-        evidence: { kind: 'progression', action, sessions },
-        baseUpdatedAt: range.row.updatedAt,
+        before: target.before,
+        evidence: { kind: 'progression', action: advice.action, sessions },
+        baseUpdatedAt: target.row.updatedAt,
       },
     ];
   });
   saveCodeRoutineProposals(userId, hevyUserId, candidates, [...applying]);
+}
+
+/** la próxima sesión: la rutina en rotación que más lleva sin hacerse, con el consejo de cada ejercicio (el rango, el de
+ *  esa rutina); null sin entrenos recientes hechos desde una rutina que siga en hevy */
+export function nextSession(userId: number, timeZone: string, now: number): NextSession | null {
+  const today = localDate(now, timeZone);
+  const routines = new Map(listHevyRoutines(userId).map((row) => [row.id, row]));
+  const uses = listRoutineUses(userId, new Date(now - (ROTATION_DAYS + 1) * DAY_MS)).flatMap(({ routineId, startTime }) =>
+    startTime && routines.has(routineId) ? [{ routineId, date: localDate(startTime.getTime(), timeZone), startMs: startTime.getTime() }] : [],
+  );
+  const use = nextRoutine(uses, today);
+  const row = use && routines.get(use.routineId);
+  const routine = row && parseRoutine(row.payloadJson);
+  if (!use || !routine) return null;
+  const targets = [...new Set(routine.exercises.map((exercise) => exercise.exercise_template_id))].map((templateId) => {
+    const state = exerciseState(routine, templateId)!;
+    return { templateId, range: rangeOf(templateId, state), state };
+  });
+  const advice = new Map(routineAdvice(adviceHistory(userId, timeZone, today), today, targets).map((found) => [found.target.templateId, found.advice]));
+  return {
+    routineId: use.routineId,
+    title: oneLine(row.title, AGENT_TEXT_MAX.name) ?? '',
+    lastDate: use.date,
+    url: routineUrl(use.routineId),
+    exercises: targets.map(({ templateId, state }) => {
+      const found = advice.get(templateId);
+      const exercises = routine.exercises.filter((exercise) => exercise.exercise_template_id === templateId);
+      const { hevy_derived: _hevy, ...value } = found ?? { hevy_derived: true };
+      const reps = plannedReps(exercises.flatMap((exercise) => exercise.sets));
+      return {
+        templateId,
+        title: oneLine(exercises[0]!.title, AGENT_TEXT_MAX.name) ?? found?.title ?? '',
+        sets: exercises.reduce((n, exercise) => n + workingSets(exercise.sets).length, 0),
+        weightKg: state.weightKg,
+        repMin: state.repMin ?? reps.min,
+        repMax: state.repMax ?? reps.max,
+        advice: found ? (value as ExerciseAdvice) : null,
+      };
+    }),
+  };
 }
 
 const outcome = (status: RoutineOutcome['status'], failure: RoutineFailure | null = null, routine: WritableRoutine | null = null, verified = false): RoutineOutcome => ({

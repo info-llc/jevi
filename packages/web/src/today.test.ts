@@ -1,8 +1,8 @@
 // hoy: qué objetivos valen, lo que falta (también pasado el objetivo) y los días entrenados de la semana
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { MacroTargets, Nutrients, Progression, UserTargets } from '@jevi/contracts';
-import { fuelLine, fuelTargets, readyToProgress, trainedWeek } from './lib/today.ts';
+import type { ExerciseAdvice, MacroTargets, Nutrients, UserTargets } from '@jevi/contracts';
+import { fuelLine, fuelTargets, readyToRaise, trainedWeek } from './lib/today.ts';
 
 const COMPUTED = { kcal: 2800, proteinG: 170, carbsG: 380, fatG: 65 } as MacroTargets;
 const OWN = { kcal: 2500, proteinG: 160, carbsG: 300, fatG: 70, source: 'manual', setAt: 0 } as UserTargets;
@@ -27,7 +27,7 @@ test('la semana marca los días con entreno, hoy y los que faltan', () => {
   assert.deepEqual(week.map((d) => d.future), [false, false, false, true]);
 });
 
-test('solo salen las progresiones listas para subir', () => {
-  const list = [{ templateId: 'a', status: 'hold' }, { templateId: 'b', status: 'progress' }] as Progression[];
-  assert.deepEqual(readyToProgress(list).map((p) => p.templateId), ['b']);
+test('solo salen los ejercicios listos para más peso', () => {
+  const list = [{ templateId: 'a', action: 'add_reps' }, { templateId: 'b', action: 'add_load' }] as ExerciseAdvice[];
+  assert.deepEqual(readyToRaise(list).map((p) => p.templateId), ['b']);
 });

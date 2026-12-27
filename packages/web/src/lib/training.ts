@@ -1,6 +1,6 @@
 // lo que calculan las pantallas de entreno a partir de la api: entrenos por mes o de una semana, la búsqueda de
 // ejercicios, el número de cada serie y los puntos de la gráfica de un periodo
-import type { ClassifiedSet, ExerciseListItem, ExerciseSession } from '@jevi/contracts';
+import type { ClassifiedSet, ExerciseAdvice, ExerciseListItem, ExerciseSession, TrendDirection } from '@jevi/contracts';
 import { matches } from './text.ts';
 
 interface Started {
@@ -33,6 +33,25 @@ export const startedWithin = <T extends Started>(workouts: readonly T[], from: s
 
 /** los ejercicios cuyo nombre contiene cada palabra buscada, sin mirar mayúsculas ni tildes */
 export const searchExercises = <T extends Pick<ExerciseListItem, 'title'>>(exercises: readonly T[], search: string): T[] => exercises.filter(({ title }) => matches(title, search));
+
+// la lista de ejercicios se filtra por lo que toca o por cómo van; solo los filtros con algún ejercicio
+export type ExerciseFilter = 'all' | 'raise' | TrendDirection;
+const FILTERS: Record<ExerciseFilter, (exercise: Pick<ExerciseListItem, 'advice'>) => boolean> = {
+  all: () => true,
+  raise: ({ advice }) => advice?.action === 'add_load',
+  up: ({ advice }) => advice?.trend === 'up',
+  flat: ({ advice }) => advice?.trend === 'flat',
+  down: ({ advice }) => advice?.trend === 'down',
+};
+export const filterExercises = <T extends Pick<ExerciseListItem, 'advice'>>(exercises: readonly T[], filter: ExerciseFilter): T[] => exercises.filter(FILTERS[filter]);
+export const exerciseFilters = (exercises: readonly Pick<ExerciseListItem, 'advice'>[]): { filter: ExerciseFilter; count: number }[] =>
+  (Object.keys(FILTERS) as ExerciseFilter[]).map((filter) => ({ filter, count: filterExercises(exercises, filter).length })).filter(({ count }) => count > 0);
+
+/** cuántos ejercicios suben, siguen igual o bajan */
+export const countTrends = (advice: readonly Pick<ExerciseAdvice, 'trend'>[]): Record<TrendDirection, number> => {
+  const count = (trend: TrendDirection) => advice.filter((item) => item.trend === trend).length;
+  return { up: count('up'), flat: count('flat'), down: count('down') };
+};
 
 export type SetKind = 'warmup' | 'dropset' | 'failure';
 export interface NumberedSet {

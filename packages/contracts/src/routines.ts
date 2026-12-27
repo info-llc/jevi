@@ -1,7 +1,7 @@
 // la escritura de rutinas en hevy (j6a): propuestas de cambio sobre un ejercicio de una rutina, del código (doble
 // progresión, para todos y sin ia) o del agente (la revisión semanal, solo con la puerta de ia de hevy). nada cambia en
 // hevy hasta que el titular la aplica, y solo pesos, rangos de repeticiones y descanso
-import type { ProgressionAction } from './metrics.js';
+import type { AdviceAction } from './metrics.js';
 
 export const ROUTINE_PROPOSAL_SOURCES = ['code', 'agent'] as const;
 export type RoutineProposalSource = (typeof ROUTINE_PROPOSAL_SOURCES)[number];
@@ -38,7 +38,7 @@ export interface RoutineEvidenceSession {
 }
 
 // por qué: las dos sesiones de la doble progresión (sus series efectivas) o el motivo del agente
-export type RoutineEvidence = { kind: 'progression'; action: ProgressionAction; sessions: RoutineEvidenceSession[] } | { kind: 'agent'; reason: string };
+export type RoutineEvidence = { kind: 'progression'; action: AdviceAction; sessions: RoutineEvidenceSession[] } | { kind: 'agent'; reason: string };
 
 // updatedAt: la versión que se vio; aplicar o descartar la manda (RoutineProposalDecision) y una más nueva es 409
 export interface RoutineProposalView {
@@ -60,6 +60,8 @@ export interface RoutineProposalView {
 }
 
 export interface RoutineProposalsResponse {
+  // este servidor puede escribirlas en hevy (HEVY_ROUTINE_WRITE)
+  writes: boolean;
   proposals: RoutineProposalView[];
 }
 

@@ -124,7 +124,7 @@ export const api = {
   discardMealEstimate: (id: number) => post<void>(`/api/meal-estimates/${id}/discard`),
   requestMealPhotoEstimate,
   weekly: (week: string) => get<WeeklyStatusResponse>(`/api/weekly?${query({ [WEEKLY_QUERY.week]: week })}`),
-  requestWeekly: (weekStart: string) => post<WeeklyEvaluationView>('/api/weekly', { weekStart }),
+  requestWeekly: (weekStart: string, redo = false) => post<WeeklyEvaluationView>('/api/weekly', { weekStart, ...(redo && { redo }) }),
   setWeeklyStanding: (enabled: boolean) => put<void>('/api/weekly/standing', { enabled }),
   reportWeekly: (id: number) => post<void>(`/api/weekly/${id}/report`),
   // la versión vista: si cambió (el agente la sustituyó), 409

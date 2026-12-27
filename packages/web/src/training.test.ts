@@ -2,8 +2,8 @@
 // de la gráfica de un periodo
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ClassifiedSet } from '@jevi/contracts';
-import { byMonth, e1rmPoints, numberSets, searchExercises, startedWithin } from './lib/training.ts';
+import type { ClassifiedSet, ExerciseAdvice, ExerciseListItem } from '@jevi/contracts';
+import { byMonth, countTrends, e1rmPoints, exerciseFilters, filterExercises, numberSets, searchExercises, startedWithin } from './lib/training.ts';
 
 const at = (iso: string) => ({ startTime: Date.parse(iso) });
 const dateOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -36,4 +36,12 @@ test('los puntos salen en orden cronológico, sin las sesiones sin e1rm ni las d
   const sessions = [{ date: '2026-12-20', bestE1rmKg: 100 }, { date: '2026-12-10', bestE1rmKg: null }, { date: '2026-12-01', bestE1rmKg: 95 }, { date: '2025-01-01', bestE1rmKg: 80 }];
   assert.deepEqual(e1rmPoints(sessions, null).map((p) => p.value), [80, 95, 100]);
   assert.deepEqual(e1rmPoints(sessions, '2026-12-01').map((p) => p.value), [95, 100]);
+});
+
+test('la lista se filtra por lo que toca y por cómo va cada uno; sin ninguno, el filtro no sale', () => {
+  const item = (action: string, trend: string | null) => ({ advice: { action, trend } }) as Pick<ExerciseListItem, 'advice'>;
+  const list = [item('add_load', 'up'), item('add_load', null), item('add_reps', 'down'), { advice: null }];
+  assert.deepEqual(exerciseFilters(list), [{ filter: 'all', count: 4 }, { filter: 'raise', count: 2 }, { filter: 'up', count: 1 }, { filter: 'down', count: 1 }]);
+  assert.deepEqual(filterExercises(list, 'raise'), list.slice(0, 2));
+  assert.deepEqual(countTrends(list.flatMap(({ advice }): ExerciseAdvice[] => (advice ? [advice] : []))), { up: 1, flat: 0, down: 1 });
 });

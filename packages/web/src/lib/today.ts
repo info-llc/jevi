@@ -1,6 +1,6 @@
 // lo que calcula la pantalla de hoy a partir de la api: los objetivos que valen hoy, lo que falta para cada uno y los
 // días de la semana con entreno
-import type { MacroTargets, Nutrients, Progression, UserTargets } from '@jevi/contracts';
+import type { ExerciseAdvice, MacroTargets, Nutrients, UserTargets } from '@jevi/contracts';
 
 export type FuelKey = 'kcal' | 'protein' | 'carbs' | 'fat';
 export type FuelTargets = Record<FuelKey, number>;
@@ -37,5 +37,5 @@ export function trainedWeek(dates: readonly string[], workoutDates: readonly str
   return dates.map((date) => ({ date, trained: trained.has(date), today: date === today, future: date > today }));
 }
 
-/** las progresiones que ya piden subir algo; las que esperan se ven en entreno */
-export const readyToProgress = (progressions: readonly Progression[]): Progression[] => progressions.filter((p) => p.status === 'progress');
+/** los ejercicios que ya piden más peso */
+export const readyToRaise = (advice: readonly ExerciseAdvice[]): ExerciseAdvice[] => advice.filter((item) => item.action === 'add_load');

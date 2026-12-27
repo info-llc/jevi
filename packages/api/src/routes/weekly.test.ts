@@ -24,6 +24,7 @@ import {
   saveWeeklyEvaluationResult,
   upsertWeeklyProposal,
 } from '../queries/weekly.js';
+import { recordAudit } from '../queries/audit.js';
 import { scheduleWeeklyEvaluations } from '../services/agent/weekly.js';
 import { WEEKLY_WELLBEING_RULE } from '../services/agent/prompts.js';
 import type { AgentExt } from '../services/agent/host.js';
@@ -93,7 +94,7 @@ test('de punta a punta: el run lee el bundle, el lint rechaza lo inventado, prop
   assert.equal(audits(user.userId, 'ai.weekly').length, 1, 'y no gasta cupo');
 
   const { run, token, principal } = await claim(host, user.daemon!);
-  assert.ok(run.prompt.includes('weekly/2') && run.prompt.includes(AGENT_TOOL.submitEvaluation));
+  assert.ok(run.prompt.includes('weekly/3') && run.prompt.includes(AGENT_TOOL.submitEvaluation));
   assert.ok(run.prompt.includes(WEEKLY_WELLBEING_RULE), 'el prompt nunca deja felicitar un déficit');
   assert.ok(!run.policy.toolset.platformTools.includes(AGENT_TOOL.proposeRoutineChange), 'sin la puerta de hevy, sin cambios de rutina');
   const early = await callTool(host, token, AGENT_TOOL.submitEvaluation, { summary: 'ok', scores: [], findings: [], recommendations: [] });
@@ -162,6 +163,7 @@ test('pedirla: semana cerrada y en lunes, cupo diario, sin runner a la vista', a
   assert.equal((await get(user.token, '/api/weekly?week=ayer')).status, 400);
   assert.equal((await get(user.token, '/api/weekly')).status, 200, 'por defecto, la última cerrada');
   assert.equal((await requestWeek(user.token)).status, 202);
+  Array.from({ length: WEEKLY.dailyQuota - 1 }, () => recordAudit(user.userId, 'ai.weekly'));
   const quota = await requestWeek(user.token, addDays(LAST_WEEK, -7));
   assert.deepEqual([quota.status, await quota.json()], [429, { error: 'quota' }]);
 
@@ -188,6 +190,36 @@ test('sin evaluación se re-encola una vez y luego falla a la vista; el botón l
   assert.deepEqual([reopened.id, reopened.status], [view.id, 'evaluating']);
   const row = getWeeklyEvaluation(user.userId, view.id)!;
   assert.deepEqual([row.sent, row.requeued, row.attempts, row.runId === first.principal.run!.id], [null, false, 0, false]);
+});
+
+test('una hecha se repite si se pide: desde cero y con los entrenos que le faltaban; con algo aceptado, ya no', async () => {
+  const user = await weeklyUser('weekly-redo');
+  const view = (await (await requestWeek(user.token)).json()) as WeeklyEvaluationView;
+  const written = { schema: 'weekly_eval/1' as const, summary: 's', scores: [], findings: [], recommendations: [] };
+  const finish = () => {
+    getDb().update(weeklyEvaluation).set({ status: 'evaluating' }).where(eq(weeklyEvaluation.id, view.id)).run();
+    return saveWeeklyEvaluationResult(user.userId, view.id, written, { model: 'm', provider: null });
+  };
+  const redo = async () => (await (await send(user.token, 'POST', '/api/weekly', { weekStart: LAST_WEEK, redo: true })).json()) as WeeklyEvaluationView;
+  const { run, token } = await claim(host, user.daemon!);
+  assert.ok((await callTool(host, token, AGENT_TOOL.getMetricsBundle)).ok);
+  finish();
+  assert.deepEqual([(await statusOf(user.token)).evaluation!.redoable, (await redo()).status], [false, 'done'], 'con su run en marcha, no');
+  await done(user.daemon!, run);
+  const shown = (await statusOf(user.token)).evaluation!;
+  assert.deepEqual([shown.status, shown.redoable, shown.missingTraining], ['done', true, false], 'sin la puerta de hevy no le falta nada');
+  assert.equal(((await (await requestWeek(user.token)).json()) as WeeklyEvaluationView).status, 'done', 'pedirla sin más devuelve la que hay');
+  const again = await redo();
+  assert.deepEqual([again.id, again.status, again.evaluation], [view.id, 'evaluating', null]);
+  assert.equal(audits(user.userId, 'ai.weekly').length, 2, 'gasta cupo');
+
+  const second = await claim(host, user.daemon!);
+  await callTool(host, second.token, AGENT_TOOL.getMetricsBundle);
+  finish();
+  await done(user.daemon!, second.run);
+  upsertWeeklyProposal(user.userId, { evaluationId: view.id, kind: 'targets', subject: '', payload: { kcal: 2000, proteinG: 100, fatG: 60, carbsG: 200, reason: 'r' }, hevyDerived: false });
+  getDb().update(weeklyProposal).set({ status: 'confirmed' }).where(eq(weeklyProposal.evaluationId, view.id)).run();
+  assert.deepEqual([(await statusOf(user.token)).evaluation!.redoable, (await redo()).status], [false, 'done'], 'ya se aceptó algo de ella');
 });
 
 test('pasado su tope sin informe, el kit cierra el run como failed y la evaluación falla a la vista', async () => {

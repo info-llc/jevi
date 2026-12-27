@@ -11,7 +11,7 @@ import { getUser } from '../../queries/users.js';
 import { AGENT_TOOL, WEEKLY, WORKOUT, type AgentToolName } from '../../constants.js';
 import type { AgentExt, AgentRun } from './host.js';
 
-export const AGENT_PROMPT_VERSION: Readonly<Record<AgentRunKind, string>> = { ping: 'ping/1', meal: 'meal/1', weekly: 'weekly/2', workout: 'workout/1' };
+export const AGENT_PROMPT_VERSION: Readonly<Record<AgentRunKind, string>> = { ping: 'ping/1', meal: 'meal/1', weekly: 'weekly/3', workout: 'workout/2' };
 // el input con el que onResult re-encola un turno que acabó sin su artefacto: lo escribe jevi, no el titular
 export const AGENT_REQUEUE_INPUT = 'jevi:requeue';
 
@@ -72,6 +72,10 @@ const askRule = (facts: PromptFacts, submit: AgentToolName): string =>
     ? `Before ${submit}, only if one answer from the user would change your evaluation a lot (for example, why a session was cut short), you may call ${AGENT_TOOL.askUser} once with a short question in ${facts.language}: a yes_no, a choice or a short text. Then end your turn without calling ${submit}: jevi resumes you with the answer.`
     : '';
 
+// con entrenos en el bundle: el consejo del código por ejercicio y para el plan, que es lo que ve el titular en la web
+const TRAINING_FIELDS =
+  ' Its advice fields say what to do next time on each lift (load, reps, why, and the trend over 4 weeks) and its insight fields what to change in the plan (muscles short of sets or over them, sets crowded into one day, an easier week). When the bundle has training, review it with at least as much depth as nutrition: which lifts improved, stalled or dropped and what the volume says, and give at least one training recommendation that names the lift, the load and the reps from the advice.';
+
 const SAFE_TONE = 'Keep the tone of a supportive coach focused on general wellness: no diagnoses, no medical advice, no judgement about the body.';
 
 // salvaguarda de tca: un déficit nunca es un logro (weekly.test.ts comprueba que el prompt la lleva)
@@ -83,7 +87,7 @@ const weeklySteps = (facts: PromptFacts): string =>
   [
     "Task: write the user's weekly review for one closed ISO week. jevi has already computed every metric of that week in code: your job is to interpret them, not to recompute them.",
     [
-      `1. Call ${AGENT_TOOL.getContext}, then ${AGENT_TOOL.getMetricsBundle} for the week's bundle: each field has an id, and its anchors are code-computed scores from 1 to 5.`,
+      `1. Call ${AGENT_TOOL.getContext}, then ${AGENT_TOOL.getMetricsBundle} for the week's bundle: each field has an id, and its anchors are code-computed scores from 1 to 5.${has(facts, AGENT_TOOL.getExerciseHistory) ? TRAINING_FIELDS : ''}`,
       `2. Call ${AGENT_TOOL.getPriorEvaluations} to see what earlier reviews found and recommended, and follow up on it.`,
       `3. Only if a day needs a closer look, call ${AGENT_TOOL.getDayLog} for it${has(facts, AGENT_TOOL.getRoutine) ? `, and ${AGENT_TOOL.getRoutine} or ${AGENT_TOOL.getExerciseHistory} for a lift that stands out` : ''}.`,
       `4. Call ${AGENT_TOOL.submitEvaluation}: a summary, one score per anchor of the bundle (move it more than one point away from the anchor only with a delta_reason), up to ${WEEKLY_EVAL_LIMITS.findings} findings and up to ${WEEKLY_EVAL_LIMITS.recommendations} recommendations, each with a measurable success metric. Every finding and recommendation cites the ids of the bundle fields it rests on as evidence.`,
@@ -104,7 +108,7 @@ const workoutSteps = (facts: PromptFacts): string =>
   [
     'Task: evaluate the strength-training workout the user just logged in Hevy. jevi has already computed its volume, records and progression in code: your job is to interpret them, not to recompute them.',
     [
-      `1. Call ${AGENT_TOOL.getContext}, then ${AGENT_TOOL.getWorkoutBundle} for the workout's bundle: each field has an id, and its anchors are code-computed scores from 1 to 5.`,
+      `1. Call ${AGENT_TOOL.getContext}, then ${AGENT_TOOL.getWorkoutBundle} for the workout's bundle: each field has an id, and its anchors are code-computed scores from 1 to 5. Its advice fields say what to do next time on each lift: base your recommendations on them, naming the lift, the load and the reps.`,
       `2. Call ${AGENT_TOOL.getPriorWorkoutEvaluations} to see what earlier workout evaluations found and recommended, and follow up on it.`,
       `3. Call ${AGENT_TOOL.submitWorkoutEvaluation}: a summary, one score per anchor of the bundle (move it more than one point away from the anchor only with a delta_reason), up to ${WEEKLY_EVAL_LIMITS.findings} findings and up to ${WEEKLY_EVAL_LIMITS.recommendations} recommendations for the next sessions, each with a measurable success metric. Every finding and recommendation cites the ids of the bundle fields it rests on as evidence.`,
       lintRules(WORKOUT.maxAttempts),

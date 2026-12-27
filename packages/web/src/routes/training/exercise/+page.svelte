@@ -1,16 +1,18 @@
 <script lang="ts">
-  // /training/exercise?id=: un ejercicio desde la primera vez: su 1rm estimado en el tiempo, lo que toca en la próxima
-  // sesión, sus récords y cada sesión con sus series
+  // /training/exercise?id=: un ejercicio desde la primera vez: lo que toca la próxima vez y cómo va, su 1rm estimado en
+  // el tiempo, sus récords y cada sesión con sus series
   import { addDays } from '@jevi/contracts';
   import { m } from '$lib/paraglide/messages';
   import { getLocale } from '$lib/i18n';
-  import { progressionText, signed } from '$lib/metrics';
+  import { adviceReason, prescription } from '$lib/advice';
+  import { signed } from '$lib/metrics';
   import { decimal, today } from '$lib/nutrition';
   import { EXERCISES_PATH, workoutHref } from '$lib/paths';
   import { SET_KIND_LABELS, setText } from '$lib/sets';
   import { e1rmPoints, numberSets } from '$lib/training';
   import TrendLine from '$lib/components/charts/TrendLine.svelte';
   import RecordList from '$lib/components/training/RecordList.svelte';
+  import Trend from '$lib/components/training/Trend.svelte';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
@@ -30,6 +32,8 @@
   const midnight = (date: string) => Date.parse(`${date}T00:00:00Z`);
 
   const exercise = $derived(data.exercise);
+  const advice = $derived(exercise.advice);
+  const next = $derived(advice && prescription(advice));
   // los periodos con algo que dibujar; si solo lo tiene el entero, sin selector
   const ranges = $derived(
     RANGES.map((range) => ({ ...range, points: e1rmPoints(exercise.sessions, range.days === null ? null : addDays(today(), -range.days)) })).filter((range) => range.points.length >= MIN_POINTS),
@@ -54,6 +58,13 @@
 
 <div class="dashboard">
   <div class="column">
+    {#if advice && next}
+      <section class="card">
+        <div class="card-head"><h2>{m.next_title()}</h2>{#if advice.trend}<Trend trend={advice.trend} changePct={advice.changePct} full />{/if}</div>
+        <p class="next">{#if next.load}<strong class="num big" class:raise={advice.action === 'add_load'}>{next.load}</strong>{/if}<span class="num reps">{next.reps}</span></p>
+        <p class="muted">{adviceReason(advice)}</p>
+      </section>
+    {/if}
     {#if exercise.bestE1rmKg !== null}
       <section class="card">
         <dl>
@@ -74,13 +85,6 @@
           {/if}
           <TrendLine points={range.points} label={m.training_e1rm_chart({ exercise: exercise.title })} format={decimal} formatDate={(date) => AXIS.format(midnight(date))} height={CHART_HEIGHT} />
         {/if}
-      </section>
-    {/if}
-    {#if exercise.progression}
-      <section class="card">
-        <div class="card-head"><h2>{m.exercise_next_title()}</h2><span class="muted small">{m.training_rep_range({ min: exercise.progression.repMin, max: exercise.progression.repMax })}</span></div>
-        {#if exercise.progression.status === 'hold'}<p>{m.exercise_keep_load()}</p>{/if}
-        <p class:muted={exercise.progression.status === 'hold'}>{progressionText(exercise.progression)}</p>
       </section>
     {/if}
     {#if exercise.bestE1rmKg !== null}
@@ -126,6 +130,17 @@
   .back {
     justify-self: start;
     text-decoration: none;
+  }
+  .next {
+    display: flex;
+    align-items: baseline;
+    gap: var(--sp-3);
+  }
+  .reps {
+    font-size: 1.6rem;
+  }
+  .raise {
+    color: var(--accent);
   }
   dl {
     display: grid;

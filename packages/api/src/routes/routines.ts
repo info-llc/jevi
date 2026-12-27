@@ -1,9 +1,9 @@
-// las propuestas de cambio de rutina (/api/routines, j6a): las de doble progresión de la pestaña de entreno, y aplicar
+// las propuestas de cambio de rutina (/api/routines, j6a): las que salen del consejo de cada ejercicio, y aplicar
 // o descartar una en la versión vista (también las de una revisión semanal confirmada, para reintentar). aplicar la
 // escribe en hevy (services/routines.ts). todo bajo el consentimiento de salud
 import { Hono, type Context } from 'hono';
 import type { RoutineProposalsResponse, RoutineProposalView } from '@jevi/contracts';
-import { applyRoutineProposal, dismissRoutineProposal, listCodeRoutineProposals, type RoutineApplyResult } from '../services/routines.js';
+import { applyRoutineProposal, dismissRoutineProposal, listCodeRoutineProposals, writesOn, type RoutineApplyResult } from '../services/routines.js';
 import { API_ERRORS, HTTP_STATUS, ROUTINE_ERROR_STATUS } from '../constants.js';
 import { requireHealthConsent } from './guards.js';
 import { seenOf } from './weekly.js';
@@ -16,7 +16,7 @@ const decided = (c: Context<AppEnv>, result: RoutineApplyResult) =>
 const routines = new Hono<AppEnv>();
 routines.use('*', requireHealthConsent);
 
-routines.get('/proposals', (c) => c.json<RoutineProposalsResponse>({ proposals: listCodeRoutineProposals(c.get('user').id, Date.now()) }));
+routines.get('/proposals', (c) => c.json<RoutineProposalsResponse>({ writes: writesOn(), proposals: listCodeRoutineProposals(c.get('user').id, Date.now()) }));
 
 routines.post('/proposals/:id/apply', async (c) => {
   const seen = await seenOf(c);

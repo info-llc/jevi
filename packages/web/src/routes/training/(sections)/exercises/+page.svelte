@@ -1,13 +1,15 @@
 <script lang="ts">
-  // /training/exercises: cada ejercicio hecho alguna vez, del último entrenado al más antiguo, con su mejor 1rm
-  // estimado y la línea de sus últimas sesiones
+  // /training/exercises: cada ejercicio hecho alguna vez, del último entrenado al más antiguo, con lo que
+  // toca la próxima vez, su mejor 1rm estimado, la línea de sus últimas sesiones y cómo va
   import { getLocale } from '$lib/i18n';
   import { m } from '$lib/paraglide/messages';
   import { decimal, today } from '$lib/nutrition';
   import { exerciseHref } from '$lib/paths';
-  import { searchExercises } from '$lib/training';
+  import { nextLine, TREND_LABELS } from '$lib/advice';
+  import { exerciseFilters, filterExercises, searchExercises, type ExerciseFilter } from '$lib/training';
   import HealthConsent from '$lib/components/HealthConsent.svelte';
   import Sparkline from '$lib/components/metrics/Sparkline.svelte';
+  import Trend from '$lib/components/training/Trend.svelte';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
@@ -18,7 +20,13 @@
   // el día si es de este año; si no, el mes con su año
   const lastOf = (date: string) => (date.slice(0, YEAR_CHARS) === today().slice(0, YEAR_CHARS) ? DAY : MONTH).format(Date.parse(`${date}T00:00:00Z`));
   let search = $state('');
-  const found = $derived(searchExercises(data.exercises ?? [], search));
+  let filter = $state<ExerciseFilter>('all');
+  const FILTER_LABELS: Record<ExerciseFilter, () => string> = { all: m.exercises_all, raise: m.exercises_raise, ...TREND_LABELS };
+  const matching = $derived(searchExercises(data.exercises ?? [], search));
+  const filters = $derived(exerciseFilters(matching));
+  // el elegido, o todos si la búsqueda lo deja sin ejercicios
+  const active = $derived(filters.some((option) => option.filter === filter) ? filter : 'all');
+  const found = $derived(filterExercises(matching, active));
 </script>
 
 <svelte:head><title>{m.training_tab_exercises()} · {m.app_name()}</title></svelte:head>
@@ -30,6 +38,11 @@
   <p class="muted">{m.exercises_empty()}</p>
 {:else}
   <input type="search" placeholder={m.exercises_search()} aria-label={m.exercises_search()} autocomplete="off" bind:value={search} />
+  {#if filters.length > 1}
+    <div class="chips" role="group" aria-label={m.exercises_filter()}>
+      {#each filters as option (option.filter)}<button type="button" class="chip" aria-pressed={option.filter === active} onclick={() => (filter = option.filter)}>{FILTER_LABELS[option.filter]()} <span class="count">{option.count}</span></button>{/each}
+    </div>
+  {/if}
   {#if found.length}
     <ul class="card">
       {#each found as exercise (exercise.templateId)}
@@ -37,10 +50,13 @@
           <a href={exerciseHref(exercise.templateId)}>
             <span class="what">
               <strong>{exercise.title}</strong>
-              <span class="muted small">{m.exercise_sessions({ count: exercise.sessions })} · {lastOf(exercise.lastDate)}</span>
+              <span class="muted small">{exercise.advice ? m.exercises_next({ next: nextLine(exercise.advice) }) : `${m.exercise_sessions({ count: exercise.sessions })} · ${lastOf(exercise.lastDate)}`}</span>
             </span>
             <span class="line"><Sparkline values={exercise.recentE1rmKg} label={exercise.title} /></span>
-            {#if exercise.bestE1rmKg !== null}<span class="num">{m.weight_value({ kg: decimal(exercise.bestE1rmKg) })}</span>{/if}
+            <span class="best">
+              {#if exercise.bestE1rmKg !== null}<span class="num">{m.weight_value({ kg: decimal(exercise.bestE1rmKg) })}</span>{/if}
+              {#if exercise.advice?.trend}<Trend trend={exercise.advice.trend} changePct={exercise.advice.changePct} />{/if}
+            </span>
           </a>
         </li>
       {/each}
@@ -85,9 +101,15 @@
     width: 100%;
     height: auto;
   }
+  .best {
+    display: grid;
+    justify-items: end;
+  }
   .num {
     font-size: 1.35rem;
-    text-align: right;
     white-space: nowrap;
+  }
+  .count {
+    opacity: 0.7;
   }
 </style>

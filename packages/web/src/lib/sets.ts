@@ -19,8 +19,11 @@ export const SET_KIND_LABELS: Record<SetKind, { short: () => string; long: () =>
 const clock = (seconds: number): string => `${Math.floor(seconds / S_PER_MINUTE)}:${String(Math.round(seconds % S_PER_MINUTE)).padStart(CLOCK_DIGITS, '0')}`;
 const distance = (meters: number): string => (meters < M_PER_KM ? m.set_distance_m({ meters: decimal(meters) }) : m.set_distance_km({ km: decimal(meters / M_PER_KM) }));
 
+/** el peso anotado, con su signo si es lastre o asistencia; null sin él */
+export const weightText = (kg: number | null, type: ExerciseType): string | null => (kg ? `${SIGN[type] ?? ''}${m.weight_value({ kg: decimal(kg) })}` : null);
+
 export function setText(set: ClassifiedSet, type: ExerciseType): string {
-  const weight = set.weightKg ? `${SIGN[type] ?? ''}${m.weight_value({ kg: decimal(set.weightKg) })}` : null;
+  const weight = weightText(set.weightKg, type);
   const reps = set.reps === null ? weight : weight ? m.set_weight_reps({ weight, reps: set.reps }) : m.set_reps({ reps: set.reps });
   const parts = [reps, set.distanceM ? distance(set.distanceM) : null, set.durationS ? clock(set.durationS) : null].filter((part) => part !== null);
   return parts.join(SEPARATOR) || '–';

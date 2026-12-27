@@ -6,8 +6,6 @@ import {
   addDays,
   E1RM_METHODS,
   PR_STATUSES,
-  PROGRESSION_ACTIONS,
-  PROGRESSION_HOLDS,
   SET_TYPES,
   TDEE_PAUSE_REASONS,
   TDEE_PRIOR_SOURCES,
@@ -60,8 +58,8 @@ function covers(history: History) {
   assert.deepEqual(seen([...cut, ...noProfile].map((w) => w.tdee?.value.priorSource)), new Set(TDEE_PRIOR_SOURCES));
   assert.deepEqual(seen(cut.flatMap((w) => w.volume.map((v) => v.value.zone))), new Set(VOLUME_ZONES));
   assert.deepEqual(seen(cut.flatMap((w) => w.prs.map((p) => p.value.status))), new Set(PR_STATUSES));
-  assert.deepEqual(seen(cut.flatMap((w) => w.progression.map((p) => p.value.action))), new Set(PROGRESSION_ACTIONS));
-  assert.deepEqual(seen(cut.flatMap((w) => w.progression.map((p) => p.value.reason))), new Set(PROGRESSION_HOLDS));
+  // el resto de motivos, con casos a mano (training/advice.test.ts)
+  ['ready', 'below_top', 'step_too_big'].forEach((reason) => assert.ok(cut.some((w) => w.advice.some((a) => a.value.reason === reason)), reason));
   assert.deepEqual(seen(cut.map((w) => w.deload?.value.deload)), new Set([true, false]));
   assert.deepEqual(seen(cut.map((w) => w.targets?.value.stepCapped)), new Set([true, false]));
   assert.ok(steep.some((w) => w.targets?.value.floored), 'un recorte del 1 % toca el suelo');

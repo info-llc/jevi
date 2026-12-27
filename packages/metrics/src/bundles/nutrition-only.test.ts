@@ -128,7 +128,7 @@ test('un entreno de hevy pasa vacío: ni ids, ni títulos, ni ejercicios', () =>
   ];
   workoutBundles(history, goal).forEach((bundle) => {
     const stripped = nutritionOnly(bundle);
-    assert.deepEqual(stripped.fields, { workout: null, exercises: [], volume: [], prs: [], progression: [], anchors: [] });
+    assert.deepEqual(stripped.fields, { workout: null, exercises: [], volume: [], prs: [], advice: [], anchors: [] });
   });
   [...weekBundles(history, goal), ...dayBundles(history, goal)].forEach((bundle) => {
     const json = JSON.stringify(nutritionOnly(bundle));
@@ -140,7 +140,7 @@ test('sin pesos de hevy, peso, tdee y objetivos pasan la puerta; el entreno no',
   const history = syntheticHistory({ seed: 3, start: START, weeks: WEEKS, hevyWeights: 'none' });
   const fields = nutritionOnly(buildWeekBundle(history, { asOf: AS_OF, goal: GOALS[0]! }, addDays(START, (WEEKS - 1) * 7))).fields;
   ['intake', 'weight', 'weightSlope', 'tdee', 'targets', 'nextTargets'].forEach((key) => assert.notEqual(fields[key as keyof typeof fields], null, key));
-  assert.deepEqual([fields.training, fields.deload, fields.quality, fields.volume, fields.exercises, fields.prs, fields.progression], [null, null, null, [], [], [], []]);
+  assert.deepEqual([fields.training, fields.deload, fields.quality, fields.volume, fields.exercises, fields.prs, fields.advice, fields.insights], [null, null, null, [], [], [], [], []]);
   assert.deepEqual(
     fields.anchors.map((a) => a.value.dimension),
     ['logging', 'energy', 'protein', 'weight_rate'],

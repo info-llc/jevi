@@ -1,5 +1,5 @@
 // pantallas de métricas (entreno y revisión semanal): su cliente de /api/metrics (aparte de api.ts), etiquetas de
-// músculos, zonas, récords, progresión, tdee, anclas y motivos de unos objetivos, el objetivo (en el servidor; el que
+// músculos, zonas, récords, tdee, anclas y motivos de unos objetivos, el objetivo (en el servidor; el que
 // quedó en este navegador antes de j5 se sube una vez) y la semana de la url
 import { createHttp } from '@platform/ui/http';
 import {
@@ -19,9 +19,8 @@ import {
   type GoalKind,
   type GoalResponse,
   type MuscleGroup,
+  type NextSessionResponse,
   type PrStatus,
-  type Progression,
-  type ProgressionHold,
   type TargetIssue,
   type TargetsDraft,
   type TdeePauseReason,
@@ -46,6 +45,7 @@ export const metricsApi = {
   trends: (start: string) => get<TrendsResponse>(`/api/metrics/trends?${query({ [METRICS_QUERY.start]: start })}`),
   exercises: () => get<ExerciseListResponse>('/api/metrics/exercises'),
   exercise: (id: string) => get<ExerciseHistory>(`/api/metrics/exercise?${query({ [METRICS_QUERY.id]: id })}`),
+  next: () => get<NextSessionResponse>('/api/metrics/next'),
   profile: () => get<BodyProfile>('/api/metrics/profile'),
   setProfile: (profile: BodyProfile) => put<void>('/api/metrics/profile', profile),
   goal: () => get<GoalResponse>('/api/metrics/goal'),
@@ -185,20 +185,3 @@ export const ANCHOR_LABELS: Record<AnchorDimension, () => string> = {
   performance: m.anchor_performance,
   effort: m.anchor_effort,
 };
-
-const HOLD_LABELS: Record<ProgressionHold, (p: Progression) => string> = {
-  below_top: (p) => m.hold_below_top({ max: p.repMax }),
-  rpe_high: () => m.hold_rpe_high(),
-  rpe_missing: () => m.hold_rpe_missing(),
-  one_exposure: () => m.hold_one_exposure(),
-  load_changed: () => m.hold_load_changed(),
-  no_working_sets: () => m.hold_no_working_sets(),
-};
-
-// la propuesta (o por qué se espera) de una progresión
-export function progressionText(p: Progression): string {
-  if (p.reason) return HOLD_LABELS[p.reason](p);
-  if (p.action === 'add_rep') return m.progression_add_rep({ reps: p.reps ?? p.repMax });
-  if (p.action === 'reduce_assistance') return m.progression_reduce_assistance({ kg: decimal(p.toKg ?? 0) });
-  return m.progression_add_load({ kg: decimal(p.toKg ?? 0) });
-}

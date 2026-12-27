@@ -1,6 +1,6 @@
 {
   "schema": "week_bundle/1",
-  "metricsVersion": "metrics/2",
+  "metricsVersion": "metrics/3",
   "asOf": "2026-11-29",
   "weekStart": "2026-11-23",
   "weekEnd": "2026-11-29",
@@ -1072,197 +1072,304 @@
         }
       }
     ],
-    "progression": [
+    "advice": [
       {
-        "id": "progression.syn-assisted",
-        "hevy_derived": true,
-        "value": {
-          "templateId": "syn-assisted",
-          "title": "Assisted Chin Up",
-          "repMin": 8,
-          "repMax": 12,
-          "status": "hold",
-          "reason": "below_top",
-          "action": null,
-          "fromKg": null,
-          "toKg": null,
-          "reps": null
-        }
-      },
-      {
-        "id": "progression.syn-bench",
-        "hevy_derived": true,
-        "value": {
-          "templateId": "syn-bench",
-          "title": "Bench Press",
-          "repMin": 6,
-          "repMax": 10,
-          "status": "hold",
-          "reason": "rpe_high",
-          "action": null,
-          "fromKg": null,
-          "toKg": null,
-          "reps": null
-        }
-      },
-      {
-        "id": "progression.syn-calf",
-        "hevy_derived": true,
-        "value": {
-          "templateId": "syn-calf",
-          "title": "Standing Calf Raise",
-          "repMin": 12,
-          "repMax": 15,
-          "status": "hold",
-          "reason": "below_top",
-          "action": null,
-          "fromKg": null,
-          "toKg": null,
-          "reps": null
-        }
-      },
-      {
-        "id": "progression.syn-curl",
-        "hevy_derived": true,
-        "value": {
-          "templateId": "syn-curl",
-          "title": "Dumbbell Curl",
-          "repMin": 8,
-          "repMax": 12,
-          "status": "hold",
-          "reason": "rpe_missing",
-          "action": null,
-          "fromKg": null,
-          "toKg": null,
-          "reps": null
-        }
-      },
-      {
-        "id": "progression.syn-dips",
-        "hevy_derived": true,
-        "value": {
-          "templateId": "syn-dips",
-          "title": "Weighted Dips",
-          "repMin": 8,
-          "repMax": 12,
-          "status": "hold",
-          "reason": "below_top",
-          "action": null,
-          "fromKg": null,
-          "toKg": null,
-          "reps": null
-        }
-      },
-      {
-        "id": "progression.syn-ohp",
-        "hevy_derived": true,
-        "value": {
-          "templateId": "syn-ohp",
-          "title": "Overhead Press",
-          "repMin": 6,
-          "repMax": 10,
-          "status": "hold",
-          "reason": "rpe_high",
-          "action": null,
-          "fromKg": null,
-          "toKg": null,
-          "reps": null
-        }
-      },
-      {
-        "id": "progression.syn-pullup",
-        "hevy_derived": true,
-        "value": {
-          "templateId": "syn-pullup",
-          "title": "Weighted Pull Up",
-          "repMin": 5,
-          "repMax": 8,
-          "status": "hold",
-          "reason": "rpe_high",
-          "action": null,
-          "fromKg": null,
-          "toKg": null,
-          "reps": null
-        }
-      },
-      {
-        "id": "progression.syn-pushdown",
-        "hevy_derived": true,
-        "value": {
-          "templateId": "syn-pushdown",
-          "title": "Triceps Pushdown",
-          "repMin": 10,
-          "repMax": 15,
-          "status": "hold",
-          "reason": "below_top",
-          "action": null,
-          "fromKg": null,
-          "toKg": null,
-          "reps": null
-        }
-      },
-      {
-        "id": "progression.syn-pushup",
-        "hevy_derived": true,
-        "value": {
-          "templateId": "syn-pushup",
-          "title": "Push Up",
-          "repMin": 12,
-          "repMax": 15,
-          "status": "progress",
-          "reason": null,
-          "action": "add_rep",
-          "fromKg": null,
-          "toKg": null,
-          "reps": 16
-        }
-      },
-      {
-        "id": "progression.syn-rdl",
+        "id": "advice.syn-rdl",
         "hevy_derived": true,
         "value": {
           "templateId": "syn-rdl",
           "title": "Romanian Deadlift",
-          "repMin": 6,
-          "repMax": 10,
-          "status": "hold",
-          "reason": "rpe_missing",
-          "action": null,
-          "fromKg": null,
-          "toKg": null,
-          "reps": null
-        }
-      },
-      {
-        "id": "progression.syn-row",
-        "hevy_derived": true,
-        "value": {
-          "templateId": "syn-row",
-          "title": "Barbell Row",
-          "repMin": 6,
-          "repMax": 10,
-          "status": "progress",
-          "reason": null,
+          "type": "weight_reps",
+          "sets": 3,
+          "fromKg": 90,
+          "trend": "up",
+          "changePct": 3.6,
+          "lastDate": "2026-11-27",
           "action": "add_load",
-          "fromKg": 70,
-          "toKg": 72.5,
-          "reps": null
+          "reason": "ready",
+          "toKg": 92.5,
+          "repMin": 6,
+          "repMax": 10,
+          "nextKg": null
         }
       },
       {
-        "id": "progression.syn-squat",
+        "id": "advice.syn-squat",
         "hevy_derived": true,
         "value": {
           "templateId": "syn-squat",
           "title": "Squat",
+          "type": "weight_reps",
+          "sets": 4,
+          "fromKg": 102.5,
+          "trend": "up",
+          "changePct": 2.4,
+          "lastDate": "2026-11-27",
+          "action": "add_load",
+          "reason": "ready",
+          "toKg": 105,
           "repMin": 5,
           "repMax": 8,
-          "status": "hold",
+          "nextKg": null
+        }
+      },
+      {
+        "id": "advice.syn-calf",
+        "hevy_derived": true,
+        "value": {
+          "templateId": "syn-calf",
+          "title": "Standing Calf Raise",
+          "type": "weight_reps",
+          "sets": 3,
+          "fromKg": 92.5,
+          "trend": "up",
+          "changePct": 1.1,
+          "lastDate": "2026-11-27",
+          "action": "add_reps",
           "reason": "below_top",
-          "action": null,
-          "fromKg": null,
-          "toKg": null,
-          "reps": null
+          "toKg": 92.5,
+          "repMin": 14,
+          "repMax": 15,
+          "nextKg": 95
+        }
+      },
+      {
+        "id": "advice.syn-assisted",
+        "hevy_derived": true,
+        "value": {
+          "templateId": "syn-assisted",
+          "title": "Assisted Chin Up",
+          "type": "bodyweight_assisted_reps",
+          "sets": 2,
+          "fromKg": 17.5,
+          "trend": "flat",
+          "changePct": 0.4,
+          "lastDate": "2026-11-25",
+          "action": "add_load",
+          "reason": "ready",
+          "toKg": 15,
+          "repMin": 8,
+          "repMax": 12,
+          "nextKg": null
+        }
+      },
+      {
+        "id": "advice.syn-row",
+        "hevy_derived": true,
+        "value": {
+          "templateId": "syn-row",
+          "title": "Barbell Row",
+          "type": "weight_reps",
+          "sets": 4,
+          "fromKg": 70,
+          "trend": "up",
+          "changePct": 3.1,
+          "lastDate": "2026-11-25",
+          "action": "add_load",
+          "reason": "ready",
+          "toKg": 72.5,
+          "repMin": 6,
+          "repMax": 10,
+          "nextKg": null
+        }
+      },
+      {
+        "id": "advice.syn-curl",
+        "hevy_derived": true,
+        "value": {
+          "templateId": "syn-curl",
+          "title": "Dumbbell Curl",
+          "type": "weight_reps",
+          "sets": 4,
+          "fromKg": 14,
+          "trend": "up",
+          "changePct": 2.8,
+          "lastDate": "2026-11-25",
+          "action": "add_reps",
+          "reason": "step_too_big",
+          "toKg": 14,
+          "repMin": 14,
+          "repMax": 14,
+          "nextKg": 16.5
+        }
+      },
+      {
+        "id": "advice.syn-pullup",
+        "hevy_derived": true,
+        "value": {
+          "templateId": "syn-pullup",
+          "title": "Weighted Pull Up",
+          "type": "bodyweight_reps",
+          "sets": 3,
+          "fromKg": 7.5,
+          "trend": "up",
+          "changePct": 2.5,
+          "lastDate": "2026-11-25",
+          "action": "add_reps",
+          "reason": "below_top",
+          "toKg": 7.5,
+          "repMin": 9,
+          "repMax": 9,
+          "nextKg": 10
+        }
+      },
+      {
+        "id": "advice.syn-bench",
+        "hevy_derived": true,
+        "value": {
+          "templateId": "syn-bench",
+          "title": "Bench Press",
+          "type": "weight_reps",
+          "sets": 4,
+          "fromKg": 77.5,
+          "trend": "up",
+          "changePct": 3.3,
+          "lastDate": "2026-11-23",
+          "action": "add_load",
+          "reason": "ready",
+          "toKg": 80,
+          "repMin": 6,
+          "repMax": 10,
+          "nextKg": null
+        }
+      },
+      {
+        "id": "advice.syn-ohp",
+        "hevy_derived": true,
+        "value": {
+          "templateId": "syn-ohp",
+          "title": "Overhead Press",
+          "type": "weight_reps",
+          "sets": 3,
+          "fromKg": 55,
+          "trend": "up",
+          "changePct": 1.9,
+          "lastDate": "2026-11-23",
+          "action": "add_load",
+          "reason": "ready",
+          "toKg": 57.5,
+          "repMin": 6,
+          "repMax": 10,
+          "nextKg": null
+        }
+      },
+      {
+        "id": "advice.syn-pushup",
+        "hevy_derived": true,
+        "value": {
+          "templateId": "syn-pushup",
+          "title": "Push Up",
+          "type": "reps_only",
+          "sets": 2,
+          "fromKg": 0,
+          "trend": "down",
+          "changePct": -2.2,
+          "lastDate": "2026-11-23",
+          "action": "add_reps",
+          "reason": "below_top",
+          "toKg": 0,
+          "repMin": 16,
+          "repMax": 16,
+          "nextKg": null
+        }
+      },
+      {
+        "id": "advice.syn-pushdown",
+        "hevy_derived": true,
+        "value": {
+          "templateId": "syn-pushdown",
+          "title": "Triceps Pushdown",
+          "type": "weight_reps",
+          "sets": 3,
+          "fromKg": 32.5,
+          "trend": "up",
+          "changePct": 4.4,
+          "lastDate": "2026-11-23",
+          "action": "add_reps",
+          "reason": "below_top",
+          "toKg": 32.5,
+          "repMin": 14,
+          "repMax": 15,
+          "nextKg": 35
+        }
+      },
+      {
+        "id": "advice.syn-dips",
+        "hevy_derived": true,
+        "value": {
+          "templateId": "syn-dips",
+          "title": "Weighted Dips",
+          "type": "bodyweight_reps",
+          "sets": 3,
+          "fromKg": 17.5,
+          "trend": "up",
+          "changePct": 5.5,
+          "lastDate": "2026-11-23",
+          "action": "add_load",
+          "reason": "ready",
+          "toKg": 20,
+          "repMin": 8,
+          "repMax": 12,
+          "nextKg": null
+        }
+      }
+    ],
+    "insights": [
+      {
+        "id": "insight.frequency.triceps",
+        "hevy_derived": true,
+        "value": {
+          "kind": "frequency",
+          "muscle": "triceps",
+          "sets": 14
+        }
+      },
+      {
+        "id": "insight.volume_low.calves",
+        "hevy_derived": true,
+        "value": {
+          "kind": "volume_low",
+          "muscle": "calves",
+          "sets": 3,
+          "target": 8,
+          "templateId": "syn-calf",
+          "title": "Standing Calf Raise"
+        }
+      },
+      {
+        "id": "insight.volume_low.quadriceps",
+        "hevy_derived": true,
+        "value": {
+          "kind": "volume_low",
+          "muscle": "quadriceps",
+          "sets": 4,
+          "target": 8,
+          "templateId": "syn-squat",
+          "title": "Squat"
+        }
+      },
+      {
+        "id": "insight.volume_low.hamstrings",
+        "hevy_derived": true,
+        "value": {
+          "kind": "volume_low",
+          "muscle": "hamstrings",
+          "sets": 3,
+          "target": 6,
+          "templateId": "syn-rdl",
+          "title": "Romanian Deadlift"
+        }
+      },
+      {
+        "id": "insight.volume_low.shoulders",
+        "hevy_derived": true,
+        "value": {
+          "kind": "volume_low",
+          "muscle": "shoulders",
+          "sets": 5,
+          "target": 6,
+          "templateId": "syn-ohp",
+          "title": "Overhead Press"
         }
       }
     ],
@@ -1384,5 +1491,5 @@
     ]
   },
   "hevy_derived": true,
-  "hash": "51d2290ed1f750b973e8da2f12e70c65909eda4e832721025b7fa17f133aa072"
+  "hash": "b54babe17d61cad10485425585e22934ecd72567b64dc2687a9000be5b6a2e8c"
 }

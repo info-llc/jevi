@@ -1,6 +1,6 @@
 {
   "schema": "week_bundle/1",
-  "metricsVersion": "metrics/2",
+  "metricsVersion": "metrics/3",
   "asOf": "2026-11-29",
   "weekStart": "2026-11-23",
   "weekEnd": "2026-11-29",
@@ -83,7 +83,8 @@
     "volume": [],
     "exercises": [],
     "prs": [],
-    "progression": [],
+    "advice": [],
+    "insights": [],
     "deload": null,
     "quality": null,
     "anchors": [
@@ -101,5 +102,5 @@
     ]
   },
   "hevy_derived": false,
-  "hash": "628fc6f07a98b2f44ef43e7ec527720931315f79fe86e4f82c913f681e64dc4a"
+  "hash": "e8ba208f9840c4b5ac735a59968c96907d2b8789e15db0c8e414d3dfbcc86bae"
 }

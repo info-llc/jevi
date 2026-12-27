@@ -1,6 +1,6 @@
 {
   "schema": "workout_bundle/1",
-  "metricsVersion": "metrics/2",
+  "metricsVersion": "metrics/3",
   "asOf": "2026-11-29",
   "fields": {
     "workout": {
@@ -343,53 +343,65 @@
         }
       }
     ],
-    "progression": [
+    "advice": [
       {
-        "id": "progression.syn-squat",
+        "id": "advice.syn-squat",
         "hevy_derived": true,
         "value": {
           "templateId": "syn-squat",
           "title": "Squat",
+          "type": "weight_reps",
+          "sets": 4,
+          "fromKg": 102.5,
+          "trend": "up",
+          "changePct": 2.4,
+          "lastDate": "2026-11-27",
+          "action": "add_load",
+          "reason": "ready",
+          "toKg": 105,
           "repMin": 5,
           "repMax": 8,
-          "status": "hold",
-          "reason": "below_top",
-          "action": null,
-          "fromKg": null,
-          "toKg": null,
-          "reps": null
+          "nextKg": null
         }
       },
       {
-        "id": "progression.syn-rdl",
+        "id": "advice.syn-rdl",
         "hevy_derived": true,
         "value": {
           "templateId": "syn-rdl",
           "title": "Romanian Deadlift",
+          "type": "weight_reps",
+          "sets": 3,
+          "fromKg": 90,
+          "trend": "up",
+          "changePct": 3.6,
+          "lastDate": "2026-11-27",
+          "action": "add_load",
+          "reason": "ready",
+          "toKg": 92.5,
           "repMin": 6,
           "repMax": 10,
-          "status": "hold",
-          "reason": "rpe_missing",
-          "action": null,
-          "fromKg": null,
-          "toKg": null,
-          "reps": null
+          "nextKg": null
         }
       },
       {
-        "id": "progression.syn-calf",
+        "id": "advice.syn-calf",
         "hevy_derived": true,
         "value": {
           "templateId": "syn-calf",
           "title": "Standing Calf Raise",
-          "repMin": 12,
-          "repMax": 15,
-          "status": "hold",
+          "type": "weight_reps",
+          "sets": 3,
+          "fromKg": 92.5,
+          "trend": "up",
+          "changePct": 1.1,
+          "lastDate": "2026-11-27",
+          "action": "add_reps",
           "reason": "below_top",
-          "action": null,
-          "fromKg": null,
-          "toKg": null,
-          "reps": null
+          "toKg": 92.5,
+          "repMin": 14,
+          "repMax": 15,
+          "nextKg": 95
         }
       }
     ],
@@ -425,5 +437,5 @@
     ]
   },
   "hevy_derived": true,
-  "hash": "35e35da01c16e455742ded0f19c6984e2cc2e5e5c8526b7ad4c5b5863e8e5cf3"
+  "hash": "0550e3e6fe2c793255bc478fb2d13dd1a0c63f5313aa50ef8d0ea7c904f3c93b"
 }

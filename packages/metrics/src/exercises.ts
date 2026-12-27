@@ -1,23 +1,27 @@
 // los ejercicios del titular para la web (no son un bundle: ningún agente los lee): la lista con su mejor e1rm y sus
-// últimas sesiones, y la historia entera de uno con sus series, sus récords y su doble progresión. las mismas fórmulas
+// últimas sesiones, y la historia entera de uno con sus series, sus récords y qué hacer la próxima vez. las mismas fórmulas
 // y el mismo redondeo que los bundles
-import type { ExerciseHistory, ExerciseListItem } from '@jevi/contracts';
+import type { ExerciseAdvice, ExerciseHistory, ExerciseListItem } from '@jevi/contracts';
 import { DIGITS, recordValue, roundOrNull } from './bundles/context.js';
+import { adviseExercise, type AdviceEvent } from './training/advice.js';
 import { byTemplate, exposuresOf, type Exposure } from './training/exposures.js';
-import { progressionFor } from './training/progression.js';
 import { personalRecords } from './training/prs.js';
 import type { History } from './types.js';
 
 // sesiones con e1rm que dibuja la línea de cada fila de la lista
 export const EXERCISE_RECENT_POINTS = 12;
 
+const withoutOrigin = ({ hevy_derived: _hevy, ...advice }: AdviceEvent): ExerciseAdvice => advice;
+
 const bestOf = (exposures: readonly Exposure[]): number | null => exposures.reduce<number | null>((best, { best: e }) => (e && (best === null || e.kg > best) ? e.kg : best), null);
 
 /** todos los ejercicios con alguna exposición hasta `asOf`, del último entrenado al más antiguo */
 export function exerciseList(history: History, asOf: string): ExerciseListItem[] {
+  const ranges = new Map(history.repRanges.map((range) => [range.templateId, range]));
   return [...byTemplate(exposuresOf(history, asOf))]
     .map(([templateId, group]) => {
       const last = group.at(-1)!;
+      const event = adviseExercise(group, ranges.get(templateId), asOf);
       return {
         templateId,
         title: last.title,
@@ -25,6 +29,7 @@ export function exerciseList(history: History, asOf: string): ExerciseListItem[]
         lastDate: last.date,
         bestE1rmKg: roundOrNull(bestOf(group), DIGITS.e1rm),
         recentE1rmKg: group.flatMap((e) => (e.best ? [roundOrNull(e.best.kg, DIGITS.e1rm)!] : [])).slice(-EXERCISE_RECENT_POINTS),
+        advice: event && withoutOrigin(event),
         startMs: last.startMs,
       };
     })
@@ -37,8 +42,7 @@ export function exerciseHistory(history: History, asOf: string, templateId: stri
   const group = byTemplate(exposuresOf(history, asOf)).get(templateId);
   if (!group) return null;
   const titles = new Map(history.workouts.map((workout) => [workout.id, workout.title]));
-  const range = history.repRanges.find((r) => r.templateId === templateId);
-  const event = range ? progressionFor(group, range) : null;
+  const event = adviseExercise(group, history.repRanges.find((r) => r.templateId === templateId), asOf);
   const last = group.at(-1)!;
   return {
     templateId,
@@ -46,7 +50,7 @@ export function exerciseHistory(history: History, asOf: string, templateId: stri
     type: last.type,
     bestE1rmKg: roundOrNull(bestOf(group), DIGITS.e1rm),
     records: personalRecords(group).map(recordValue).reverse(),
-    progression: event && (({ hevy_derived: _hevy, ...value }) => value)(event),
+    advice: event && withoutOrigin(event),
     sessions: group
       .map((exposure) => ({
         workoutId: exposure.workoutId,

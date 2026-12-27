@@ -130,6 +130,7 @@
   {#if evaluation?.status === 'done' && evaluation.evaluation}
     {@const review = evaluation.evaluation}
     <article class="review">
+      {#if evaluation.missingTraining}<p class="notice">{m.weekly_missing_training()}</p>{/if}
       <EvaluationReport {review} />
 
       {#each evaluation.proposals as proposal (proposal.id)}
@@ -176,11 +177,13 @@
       {/each}
 
       {#if evaluation.ai}<p class="muted small">{aiLabel(evaluation.ai)}</p>{/if}
-      {#if evaluation.reported}
-        <p class="muted small">{m.weekly_reported()}</p>
-      {:else if !readonly}
+      {#if evaluation.reported}<p class="muted small">{m.weekly_reported()}</p>{/if}
+      {#if !readonly}
         <div class="row">
-          <button type="button" class="button secondary" disabled={busy} onclick={() => run('informe', () => api.reportWeekly(evaluation.id))}>{m.weekly_report()}</button>
+          {#if evaluation.redoable && status.blocked === null}
+            <button type="button" class="button" class:secondary={!evaluation.missingTraining} disabled={busy} onclick={() => run('repetición', () => api.requestWeekly(week, true))}>{m.weekly_redo()}</button>
+          {/if}
+          {#if !evaluation.reported}<button type="button" class="button secondary" disabled={busy} onclick={() => run('informe', () => api.reportWeekly(evaluation.id))}>{m.weekly_report()}</button>{/if}
         </div>
       {/if}
     </article>

@@ -14,6 +14,14 @@ export const listMetricsWorkouts = (userId: number, since: Date) =>
     .orderBy(asc(hevyWorkout.startTime), asc(hevyWorkout.id))
     .all();
 
+// con qué rutina se hizo cada entreno desde `since` (los que salieron de una)
+export const listRoutineUses = (userId: number, since: Date) =>
+  getDb()
+    .select({ routineId: sql<string>`json_extract(${hevyWorkout.payloadJson}, '$.routine_id')`, startTime: hevyWorkout.startTime })
+    .from(hevyWorkout)
+    .where(and(eq(hevyWorkout.userId, userId), isNull(hevyWorkout.deletedAt), gte(hevyWorkout.startTime, since), sql`json_valid(${hevyWorkout.payloadJson})`, sql`json_extract(${hevyWorkout.payloadJson}, '$.routine_id') is not null`))
+    .all();
+
 export const listMetricsTemplates = (userId: number) =>
   getDb()
     .select({
