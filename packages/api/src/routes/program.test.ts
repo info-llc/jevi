@@ -15,7 +15,7 @@ import { callTool, claim, confirmedDaemon, grantAiConsent, installFakeAgentHost,
 import { cookie, routineTestEnv, WRITE } from '../testing/routine-env.js';
 import { testUser } from '../testing/hevy-env.js';
 import { checkHevySpecDrift } from '../services/hevy/spec-drift.js';
-import { AGENT_KIND, AGENT_TOOL, HEVY_PROGRAM_CREATE_LIMIT, HEVY_ROUTINE_WRITE, PROGRAM } from '../constants.js';
+import { AGENT_KIND, AGENT_TOOL, HEVY_ROUTINE_PUT_BUDGET, HEVY_ROUTINE_WRITE, PROGRAM } from '../constants.js';
 
 const env = routineTestEnv('jevi-program-');
 const { fake, progressing } = env;
@@ -141,7 +141,7 @@ test('un fallo a medias deja lo creado y repetir sigue por donde iba, sin duplic
   assert.deepEqual([((await done.json()) as ProgramView).hevy?.routines.length, count() - start, fake.state.folders.length - folders], [2, 2, 1]);
 });
 
-test('la spec de hevy cambiada cierra crear un programa como cierra cambiar una rutina, y cada titular tiene su tope', async () => {
+test('la spec de hevy cambiada cierra crear un programa como cierra cambiar una rutina, y cada titular tiene su tope de rutinas', async () => {
   const user = await proposed('prog-gates');
   const posts = fake.state.routinePosts.length;
   fake.state.spec = '{"openapi":"3.0.0","paths":{}}';
@@ -150,7 +150,7 @@ test('la spec de hevy cambiada cierra crear un programa como cierra cambiar una 
   mock.method(globalThis, 'fetch', async () => new Response(null, { status: 304 }), { times: 1 });
   assert.equal(await checkHevySpecDrift(), 'unchanged');
   fake.state.routineLimit = 0;
-  for (let i = 0; i < HEVY_PROGRAM_CREATE_LIMIT.max; i++) assert.deepEqual(await (await apply(user.token, (await statusOf(user.token)).draft!)).json(), { error: 'routine_limit' });
+  for (let i = 0; i < HEVY_ROUTINE_PUT_BUDGET.perUser.max / DRAFT.days.length; i++) assert.deepEqual(await (await apply(user.token, (await statusOf(user.token)).draft!)).json(), { error: 'routine_limit' });
   assert.deepEqual(await (await apply(user.token, (await statusOf(user.token)).draft!)).json(), { error: 'rate_limited' });
   assert.equal(fake.state.routinePosts.length, posts, 'en hevy no se creó nada');
 });

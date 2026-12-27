@@ -17,7 +17,7 @@ import {
   type Goal,
 } from '@jevi/contracts';
 
-export const VERSION = '26w52m';
+export const VERSION = '26w52n';
 export const APP_NAME = 'jevi';
 
 // cookies __Host-: solo https, path / y sin domain, así ningún subdominio hermano de *.mier.info las planta
@@ -131,9 +131,9 @@ export const HEVY_PROBE_TITLE_MARK = '[jevi-probe]';
 // escritura de rutinas (j6a): cada PUT de rutina gasta además un hueco de su propio presupuesto entre todos (plan §6: ≤ 18
 // por 5 min) y uno del tope del titular; ninguno espera (sin hueco, 429 y la propuesta sigue). cada aplicación son un GET,
 // el PUT y el GET que lo verifica, del presupuesto general
-export const HEVY_ROUTINE_PUT_BUDGET = { global: { requests: 18, windowMs: 5 * 60_000 }, perUser: { max: 6, windowMs: 5 * 60_000 } } as const;
-// crear un programa gasta un hueco de ese presupuesto por rutina: por titular, unos pocos intentos por ventana
-export const HEVY_PROGRAM_CREATE_LIMIT = { max: 3, windowMs: 5 * 60_000 } as const;
+// el del titular cuenta rutinas escritas, cambiadas o creadas: cabe un programa de 6 días, y ni juntando dos ventanas
+// seguidas se lleva las de todos
+export const HEVY_ROUTINE_PUT_BUDGET = { global: { requests: 18, windowMs: 5 * 60_000 }, perUser: { max: 8, windowMs: 5 * 60_000 } } as const;
 // las propuestas de código ya decididas se enseñan 14 días; maxAtOnce, las de una rutina en una sola escritura
 export const ROUTINE_PROPOSALS = { maxAtOnce: 20, shownMs: 14 * 24 * 60 * 60_000 } as const;
 
