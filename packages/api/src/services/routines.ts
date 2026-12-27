@@ -57,7 +57,9 @@ const DAY_MS = 86_400_000;
 // rutas de una escritura distinta de la enviada que van al log (solo claves, nunca valores)
 const DRIFT_PATHS_LOGGED = 20;
 const NO_CHANGE: RoutineChange = { weightKg: null, repMin: null, repMax: null, restSeconds: null };
-const putLimiter = new WindowLimiter(HEVY_ROUTINE_PUT_BUDGET.perUser.max, HEVY_ROUTINE_PUT_BUDGET.perUser.windowMs);
+const writeLimiter = new WindowLimiter(HEVY_ROUTINE_PUT_BUDGET.perUser.max, HEVY_ROUTINE_PUT_BUDGET.perUser.windowMs);
+/** gasta `count` rutinas del tope de escrituras del titular (cambiarlas o crearlas); false si no caben */
+export const takeRoutineWrites = (userId: number, count: number): boolean => writeLimiter.take(String(userId), count);
 // las que se están aplicando en este proceso: ni otro clic, ni un descarte, ni la regeneración las tocan
 const applying = new Set<number>();
 // las rutinas (`titular:rutina`) con una escritura en curso: dos propuestas sobre la misma no se pisan su updated_at
@@ -290,7 +292,7 @@ export async function applyRoutineProposals(userId: number, seen: readonly SeenP
   const conn = getHevyConnection(userId);
   if (conn?.status !== 'active') return { error: API_ERRORS.hevyDisconnected };
   if (rows.some((row) => row.source === 'agent') && !agentAccess(userId).hevy) return { error: API_ERRORS.hevyGate };
-  if (!putLimiter.take(String(userId))) return { error: API_ERRORS.rateLimited };
+  if (!takeRoutineWrites(userId, 1)) return { error: API_ERRORS.rateLimited };
   rows.forEach((row) => applying.add(row.id));
   writingRoutines.add(routineKey);
   let done: RoutineOutcome;

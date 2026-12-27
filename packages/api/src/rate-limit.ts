@@ -11,13 +11,14 @@ export class WindowLimiter {
     private readonly windowMs: number,
   ) {}
 
-  /** gasta un intento de `key`: false si la ventana ya está llena */
-  take(key: string): boolean {
+  /** gasta `cost` de la ventana de `key`: false, sin gastar nada, si no caben */
+  take(key: string, cost = 1): boolean {
+    if (cost > this.max) return false;
     const now = Date.now();
     const hit = this.hits.get(key);
     if (hit && hit.resetAt > now) {
-      if (hit.count >= this.max) return false;
-      hit.count += 1;
+      if (hit.count + cost > this.max) return false;
+      hit.count += cost;
       return true;
     }
     this.hits.delete(key);
@@ -25,7 +26,7 @@ export class WindowLimiter {
       [...this.hits].filter(([, h]) => h.resetAt <= now).forEach(([k]) => this.hits.delete(k));
       if (this.hits.size >= RATE_LIMIT_MAX_KEYS) this.hits.delete(this.hits.keys().next().value as string);
     }
-    this.hits.set(key, { count: 1, resetAt: now + this.windowMs });
+    this.hits.set(key, { count: cost, resetAt: now + this.windowMs });
     return true;
   }
 }
