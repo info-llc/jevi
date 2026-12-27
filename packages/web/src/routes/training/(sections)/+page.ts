@@ -13,12 +13,12 @@ export const load: PageLoad = async ({ parent, url, depends }) => {
   depends(METRICS_DEPENDENCY);
   const { hevy, demo } = await parent();
   const week = weekOf(url);
-  const empty = { bundle: null, workouts: [], proposals: [], next: null, reviews: null, week };
+  const empty = { bundle: null, workouts: [], proposals: [], next: null, reviews: null, latest: null, week };
   if (!hevy?.connection && !demo) return empty;
   const loaded = await ifConsented(
-    Promise.all([metricsApi.week(week), api.hevyWorkouts(String(localMidnight(shiftWeek(week, 1)))), api.routineProposals(), week === currentWeek() ? metricsApi.next() : null, api.workoutEvaluations()]),
+    Promise.all([metricsApi.week(week), api.hevyWorkouts(String(localMidnight(shiftWeek(week, 1)))), api.routineProposals(), week === currentWeek() ? metricsApi.next() : null, api.workoutEvaluations(), week === currentWeek() ? api.latestReview() : null]),
   );
   if (!loaded) return empty;
-  const [bundle, { workouts }, { writes, proposals }, session, reviews] = loaded;
-  return { bundle, workouts: startedWithin(workouts, week, addDays(week, WEEK_LAST_DAY), dateOfStart), proposals: writes ? proposals : [], next: session?.next ?? null, reviews, week };
+  const [bundle, { workouts }, { writes, proposals }, session, reviews, latest] = loaded;
+  return { bundle, workouts: startedWithin(workouts, week, addDays(week, WEEK_LAST_DAY), dateOfStart), proposals: writes ? proposals : [], next: session?.next ?? null, reviews, latest: latest?.review ?? null, week };
 };

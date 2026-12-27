@@ -9,7 +9,7 @@ import { and, eq } from 'drizzle-orm';
 import { RH_CLOSE_REASON, RUN_HEARTBEAT_TIMEOUT_MS, RUN_SEGMENT_GRACE_MS, RUN_STATUS } from '@platform/runner-host';
 import type { FakeDaemon } from '@platform/runner-host/testing';
 import { V0_RESULT_STATUS } from '@platform/runner-protocol';
-import { addDays, DEFAULT_TIMEZONE, localDate, weekStartOf, type GoalResponse, type WeekBundle, type WeeklyEvaluationView, type WeeklyStatusResponse } from '@jevi/contracts';
+import { addDays, DEFAULT_TIMEZONE, localDate, weekStartOf, type GoalResponse, type LatestReviewResponse, type WeekBundle, type WeeklyEvaluationView, type WeeklyStatusResponse } from '@jevi/contracts';
 import { syntheticHistory } from '@jevi/metrics';
 import app from '../app.js';
 import { getDb } from '../db/connection.js';
@@ -77,10 +77,12 @@ async function weeklyUser(sub: string, { daemon = true } = {}) {
 
 // lo que el agente escribiría citando solo el bundle enviado
 const evaluationFrom = (bundle: WeekBundle) => ({
+  focus: 'Log dinner every day.',
   summary: `You logged ${bundle.fields.intake!.value.completeDays} complete days at ${bundle.fields.intake!.value.meanKcal} kcal on average.`,
   scores: bundle.fields.anchors.map((a) => ({ dimension: a.value.dimension, score: a.value.score })),
-  findings: [{ text: 'Logging was consistent.', evidence: ['intake'] }],
-  recommendations: [{ text: 'Keep logging every meal.', success_metric: 'Every day complete', evidence: ['intake', 'anchor.logging'] }],
+  findings: [{ area: 'nutrition' as const, text: 'Logging was consistent.', evidence: ['intake'] }],
+  recommendations: [{ area: 'nutrition' as const, text: 'Keep logging every meal.', success_metric: 'Every day complete', evidence: ['intake', 'anchor.logging'] }],
+  lifts: [],
 });
 
 test('de punta a punta: el run lee el bundle, el lint rechaza lo inventado, propone objetivos y el titular los confirma', async () => {
@@ -94,10 +96,10 @@ test('de punta a punta: el run lee el bundle, el lint rechaza lo inventado, prop
   assert.equal(audits(user.userId, 'ai.weekly').length, 1, 'y no gasta cupo');
 
   const { run, token, principal } = await claim(host, user.daemon!);
-  assert.ok(run.prompt.includes('weekly/3') && run.prompt.includes(AGENT_TOOL.submitEvaluation));
+  assert.ok(run.prompt.includes('weekly/4') && run.prompt.includes(AGENT_TOOL.submitEvaluation));
   assert.ok(run.prompt.includes(WEEKLY_WELLBEING_RULE), 'el prompt nunca deja felicitar un déficit');
   assert.ok(!run.policy.toolset.platformTools.includes(AGENT_TOOL.proposeRoutineChange), 'sin la puerta de hevy, sin cambios de rutina');
-  const early = await callTool(host, token, AGENT_TOOL.submitEvaluation, { summary: 'ok', scores: [], findings: [], recommendations: [] });
+  const early = await callTool(host, token, AGENT_TOOL.submitEvaluation, { focus: 'ok', summary: 'ok', scores: [], findings: [], recommendations: [], lifts: [] });
   assert.ok(!early.ok && early.text.includes(AGENT_TOOL.getMetricsBundle), 'antes, el bundle');
 
   const sent = await callTool(host, token, AGENT_TOOL.getMetricsBundle);
@@ -108,7 +110,7 @@ test('de punta a punta: el run lee el bundle, el lint rechaza lo inventado, prop
   assert.deepEqual(await callTool(host, token, AGENT_TOOL.getPriorEvaluations), { ok: true, data: { evaluations: [] } });
 
   const valid = evaluationFrom(bundle);
-  const invented = await callTool(host, token, AGENT_TOOL.submitEvaluation, { ...valid, findings: [{ text: 'Sleep was short.', evidence: ['sleep'] }] });
+  const invented = await callTool(host, token, AGENT_TOOL.submitEvaluation, { ...valid, findings: [{ area: 'recovery', text: 'Sleep was short.', evidence: ['sleep'] }] });
   assert.ok(!invented.ok && invented.text.includes('findings[0].evidence[0]: unknown_id') && invented.text.includes('2 attempts left'), 'un id inventado');
   const number = await callTool(host, token, AGENT_TOOL.submitEvaluation, { ...valid, summary: 'You burned 98765 kcal.' });
   assert.ok(!number.ok && number.text.includes('summary number #1: number') && !number.text.includes('98765'), 'un número inventado, sin su valor');
@@ -137,7 +139,10 @@ test('de punta a punta: el run lee el bundle, el lint rechaza lo inventado, prop
   const shown = (await statusOf(user.token)).evaluation!;
   assert.deepEqual([shown.status, shown.live], ['done', false]);
   assert.deepEqual(shown.ai, { model: REPORTED_MODEL, provider: 'firstParty' });
-  assert.equal(shown.evaluation!.summary, valid.summary);
+  assert.deepEqual([shown.evaluation!.summary, shown.evaluation!.focus, shown.evaluation!.schema], [valid.summary, valid.focus, 'weekly_eval/2']);
+  const latest = (await (await get(user.token, '/api/weekly/latest')).json()) as LatestReviewResponse;
+  assert.deepEqual([latest.review?.weekStart, latest.review?.focus, latest.review?.recommendations.length], [LAST_WEEK, valid.focus, 1]);
+  assert.deepEqual(await (await get(testUser('weekly-latest-none').token, '/api/weekly/latest')).json(), { review: null });
   assert.deepEqual(
     shown.proposals.map((p) => [p.kind, p.status, p.kind === 'targets' ? p.payload.kcal : null]),
     [['targets', 'proposed', tdee]],

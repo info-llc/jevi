@@ -16,7 +16,7 @@ import {
   type Goal,
 } from '@jevi/contracts';
 
-export const VERSION = '26w52j';
+export const VERSION = '26w52k';
 export const APP_NAME = 'jevi';
 
 // cookies __Host-: solo https, path / y sin domain, así ningún subdominio hermano de *.mier.info las planta
@@ -483,10 +483,10 @@ export const AGENT_KIND = {
     model: 'sonnet',
     health: true,
     hevy: true,
-    effort: 'medium',
-    timeoutMs: 10 * 60_000,
+    effort: 'high',
+    timeoutMs: 15 * 60_000,
     ttlMs: 48 * 60 * 60_000,
-    tools: [AGENT_TOOL.getContext, AGENT_TOOL.getWorkoutBundle, AGENT_TOOL.getPriorWorkoutEvaluations, AGENT_TOOL.submitWorkoutEvaluation, AGENT_TOOL.askUser, AGENT_TOOL.getAnswer],
+    tools: [AGENT_TOOL.getContext, AGENT_TOOL.getExerciseHistory, AGENT_TOOL.getRoutine, AGENT_TOOL.getWorkoutBundle, AGENT_TOOL.getPriorWorkoutEvaluations, AGENT_TOOL.submitWorkoutEvaluation, AGENT_TOOL.askUser, AGENT_TOOL.getAnswer],
   },
 } as const satisfies Record<AgentRunKind, { model: string; effort: RunEffort; timeoutMs: number; ttlMs: number; health: boolean; hevy: boolean; tools: readonly AgentToolName[] }>;
 // orden en que una máquina reclama la cola del titular (choose)
@@ -512,19 +512,23 @@ export const WEEKLY = {
   tickMs: 30 * 60_000,
   mondayHour: 6,
   priorEvaluations: 4,
+  // semanas que una revisión sigue a la vista en hoy y en entreno
+  latestWeeks: 2,
   maxAttempts: 3,
   routineChanges: 3,
 } as const;
-// la evaluación de un entreno (j6b): una por titular en 24 h (botón o tras sincronizarse uno nuevo, contadas en el audit),
+// la evaluación de un entreno (j6b): tres por titular en 24 h (cada entreno nuevo, el botón y repetir una; contadas en el audit),
 // la petición fija solo para un entreno empezado tras pedirla y hace menos de freshMs, las evaluaciones previas que ve
 // el agente y sus intentos de submit_workout_evaluation
 export const WORKOUT = {
-  dailyQuota: 1,
+  dailyQuota: 3,
   quotaWindowMs: 24 * 60 * 60_000,
   freshMs: 24 * 60 * 60_000,
   priorEvaluations: 3,
   maxAttempts: 3,
 } as const;
+// lo que se enseña de un ejercicio en su página: las notas de las últimas revisiones y evaluaciones de cada clase
+export const LIFT_NOTES = { reviews: 12, shown: 3 } as const;
 // el lint de una evaluación: un número citado vale si está a un 1 % de uno del bundle (o es uno suyo redondeado), y
 // los enteros pequeños (días, series, puntuaciones) no se comprueban
 export const WEEKLY_LINT = { tolerance: 0.01, freeIntegerMax: 10 } as const;

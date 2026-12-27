@@ -587,6 +587,8 @@ export interface WeeklySent {
   bundle: WeekBundle;
   goal: Goal;
   userTargets: UserTargets | null;
+  // lo que además leyó de un ejercicio o de una rutina: también se puede citar
+  read?: Record<string, unknown>;
 }
 
 // la revisión de una semana iso cerrada: una por titular y semana (pedirla otra vez devuelve la misma; una fallida se
@@ -643,6 +645,7 @@ export const weeklyProposal = sqliteTable(
 // lo que recibió el agente con get_workout_bundle (el bundle del entreno, todo de hevy): el lint compara con esto
 export interface WorkoutSent {
   bundle: WorkoutBundle;
+  read?: Record<string, unknown>;
 }
 
 // la evaluación de un entreno de hevy: una por titular y entreno (pedirla otra vez devuelve la misma; una fallida se

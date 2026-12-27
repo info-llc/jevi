@@ -11,12 +11,12 @@ export const createWorkoutEvaluation = (userId: number, workoutId: string, trigg
   return getDb().insert(workoutEvaluation).values({ userId, workoutId, trigger, createdAt: now, updatedAt: now }).onConflictDoNothing().returning().get() ?? null;
 };
 
-// una fallida vuelve a evaluating desde cero; null si no estaba fallida
+// una fallida o una hecha vuelve a evaluating desde cero; null si seguía evaluando
 export const reopenWorkoutEvaluation = (userId: number, id: number, trigger: WeeklyTrigger): WorkoutEvaluationRow | null =>
   getDb()
     .update(workoutEvaluation)
     .set({ trigger, status: 'evaluating', runId: null, requeued: false, attempts: 0, sent: null, bundleHash: null, evaluation: null, aiModel: null, aiProvider: null, reportedAt: null, updatedAt: new Date() })
-    .where(and(eq(workoutEvaluation.userId, userId), eq(workoutEvaluation.id, id), eq(workoutEvaluation.status, 'failed')))
+    .where(and(eq(workoutEvaluation.userId, userId), eq(workoutEvaluation.id, id), inArray(workoutEvaluation.status, ['failed', 'done'])))
     .returning()
     .get() ?? null;
 
@@ -48,6 +48,15 @@ export const listPriorWorkoutEvaluations = (userId: number, id: number, limit: n
     .select()
     .from(workoutEvaluation)
     .where(and(eq(workoutEvaluation.userId, userId), eq(workoutEvaluation.status, 'done'), ne(workoutEvaluation.id, id)))
+    .orderBy(desc(workoutEvaluation.createdAt))
+    .limit(limit)
+    .all();
+
+export const listDoneWorkoutEvaluations = (userId: number, limit: number): WorkoutEvaluationRow[] =>
+  getDb()
+    .select()
+    .from(workoutEvaluation)
+    .where(and(eq(workoutEvaluation.userId, userId), eq(workoutEvaluation.status, 'done')))
     .orderBy(desc(workoutEvaluation.createdAt))
     .limit(limit)
     .all();

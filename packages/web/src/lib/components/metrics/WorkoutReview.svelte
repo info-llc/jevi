@@ -59,11 +59,13 @@
   {#if evaluation?.status === 'done' && evaluation.evaluation}
     <EvaluationReport review={evaluation.evaluation} />
     {#if evaluation.ai}<p class="muted small">{aiLabel(evaluation.ai)}</p>{/if}
-    {#if evaluation.reported}
-      <p class="muted small">{m.weekly_reported()}</p>
-    {:else if !readonly}
+    {#if evaluation.reported}<p class="muted small">{m.weekly_reported()}</p>{/if}
+    {#if !readonly}
       <div class="row">
-        <button type="button" class="button secondary" disabled={busy} onclick={() => run('informe', () => api.reportWorkoutEvaluation(evaluation.id))}>{m.weekly_report()}</button>
+        {#if evaluation.redoable && blocked === null}
+          <button type="button" class="button secondary" disabled={busy} onclick={() => run('repetición', () => api.requestWorkoutEvaluation(workoutId, true))}>{m.weekly_redo()}</button>
+        {/if}
+        {#if !evaluation.reported}<button type="button" class="button secondary" disabled={busy} onclick={() => run('informe', () => api.reportWorkoutEvaluation(evaluation.id))}>{m.weekly_report()}</button>{/if}
       </div>
     {/if}
   {/if}

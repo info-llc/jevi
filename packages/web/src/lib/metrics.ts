@@ -21,6 +21,7 @@ import {
   type MuscleGroup,
   type NextSessionResponse,
   type PrStatus,
+  type ReviewArea,
   type TargetIssue,
   type TargetsDraft,
   type TdeePauseReason,
@@ -174,6 +175,8 @@ export const PAUSE_LABELS: Record<TdeePauseReason, () => string> = {
   no_complete_days: m.tdee_reason_no_complete_days,
   weights: m.tdee_reason_weights,
 };
+
+export const AREA_LABELS: Record<ReviewArea, () => string> = { training: m.area_training, nutrition: m.area_nutrition, body: m.area_body, recovery: m.area_recovery };
 
 export const ANCHOR_LABELS: Record<AnchorDimension, () => string> = {
   logging: m.anchor_logging,

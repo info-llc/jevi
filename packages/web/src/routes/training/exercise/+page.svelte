@@ -1,13 +1,14 @@
 <script lang="ts">
-  // /training/exercise?id=: un ejercicio desde la primera vez: lo que toca la próxima vez y cómo va, su 1rm estimado en
+  // /training/exercise?id=: un ejercicio desde la primera vez: lo que toca la próxima vez y cómo va, lo que dijeron
+  // de él las últimas revisiones, su 1rm estimado en
   // el tiempo, sus récords y cada sesión con sus series
   import { addDays } from '@jevi/contracts';
   import { m } from '$lib/paraglide/messages';
   import { getLocale } from '$lib/i18n';
   import { adviceReason, prescription } from '$lib/advice';
-  import { signed } from '$lib/metrics';
+  import { signed, WEEK_PARAM } from '$lib/metrics';
   import { decimal, today } from '$lib/nutrition';
-  import { EXERCISES_PATH, workoutHref } from '$lib/paths';
+  import { EXERCISES_PATH, REVIEWS_PATH, workoutHref } from '$lib/paths';
   import { SET_KIND_LABELS, setText } from '$lib/sets';
   import { e1rmPoints, numberSets } from '$lib/training';
   import TrendLine from '$lib/components/charts/TrendLine.svelte';
@@ -29,6 +30,7 @@
   ];
   const DATE = new Intl.DateTimeFormat(getLocale(), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   const AXIS = new Intl.DateTimeFormat(getLocale(), { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const NOTE = new Intl.DateTimeFormat(getLocale(), { day: 'numeric', month: 'long', timeZone: 'UTC' });
   const midnight = (date: string) => Date.parse(`${date}T00:00:00Z`);
 
   const exercise = $derived(data.exercise);
@@ -63,6 +65,23 @@
         <div class="card-head"><h2>{m.next_title()}</h2>{#if advice.trend}<Trend trend={advice.trend} changePct={advice.changePct} full />{/if}</div>
         <p class="next">{#if next.load}<strong class="num big" class:raise={advice.action === 'add_load'}>{next.load}</strong>{/if}<span class="num reps">{next.reps}</span></p>
         <p class="muted">{adviceReason(advice)}</p>
+      </section>
+    {/if}
+    {#if data.notes.length}
+      <section class="card">
+        <h2>{m.lift_notes_title()}</h2>
+        <ul class="notes">
+          {#each data.notes as { source, createdAt, note } (createdAt)}
+            <li>
+              <p>{note}</p>
+              {#if source.kind === 'weekly'}
+                <a class="small" href={`${REVIEWS_PATH}?${WEEK_PARAM}=${source.weekStart}`}>{m.lift_note_week({ date: NOTE.format(midnight(source.weekStart)) })}</a>
+              {:else}
+                <a class="small" href={workoutHref(source.workoutId)}>{m.lift_note_workout({ date: NOTE.format(createdAt) })}</a>
+              {/if}
+            </li>
+          {/each}
+        </ul>
       </section>
     {/if}
     {#if exercise.bestE1rmKg !== null}
@@ -225,6 +244,23 @@
     background: var(--raised);
     font-size: 0.875rem;
     white-space: nowrap;
+  }
+  .notes {
+    display: grid;
+    gap: var(--sp-4);
+  }
+  .notes li {
+    display: grid;
+    justify-items: start;
+    gap: var(--sp-1);
+    padding: 0;
+    background: none;
+    font-size: inherit;
+    white-space: normal;
+  }
+  .notes a {
+    padding: 0;
+    color: var(--muted);
   }
   .aside,
   abbr {

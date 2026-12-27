@@ -50,6 +50,8 @@ const DEMO_READS = new Set([
   'GET /api/recipes/:id',
   'GET /api/saved-meals',
   'GET /api/weekly',
+  'GET /api/weekly/latest',
+  'GET /api/weekly/lift',
   'GET /api/workouts/evaluations',
   'GET /api/routines/proposals',
   'GET /api/days/:date',

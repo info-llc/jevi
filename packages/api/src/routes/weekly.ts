@@ -1,5 +1,5 @@
 // la revisión semanal (/api/weekly): el estado de una semana (por defecto la última cerrada) con su evaluación y sus
-// propuestas, la petición fija de los lunes, el botón «revisa esta semana», informar de una evaluación y confirmar o
+// propuestas, la última reciente y lo que se dijo de un ejercicio (para el resto de la web), la petición fija de los lunes, el botón «revisa esta semana», informar de una evaluación y confirmar o
 // descartar una propuesta en la versión vista (los objetivos, por el mismo camino que a mano; un cambio de rutina, escribiéndolo en hevy). todo bajo el consentimiento de salud;
 // pedir, además, bajo el de ia y con un runner confirmado
 import { Hono, type Context } from 'hono';
@@ -12,6 +12,8 @@ import {
   WEEKLY_QUERY,
   weekStartOf,
   type GoalResponse,
+  type LatestReviewResponse,
+  type LiftNotesResponse,
   type TargetsErrorResponse,
   type WeeklyEvaluationView,
   type WeeklyStatusResponse,
@@ -20,15 +22,16 @@ import { config } from '../config.js';
 import { hasActiveConsent } from '../queries/consents.js';
 import { setAgentOptIn, type SeenProposal } from '../queries/weekly.js';
 import { goalView } from '../services/metrics.js';
-import { confirmWeeklyProposal, dismissWeeklyProposal, lastClosedWeek, reportWeeklyEvaluation, requestWeeklyEvaluation, weeklyStatus, type ProposalDecision } from '../services/agent/weekly.js';
+import { confirmWeeklyProposal, dismissWeeklyProposal, lastClosedWeek, latestReview, liftNotes, reportWeeklyEvaluation, requestWeeklyEvaluation, weeklyStatus, type ProposalDecision } from '../services/agent/weekly.js';
 import { idSchema } from './nutrition-schemas.js';
-import { AGENT_ERROR_STATUS, API_ERRORS, HTTP_STATUS, ROUTINE_ERROR_STATUS } from '../constants.js';
+import { AGENT_ERROR_STATUS, API_ERRORS, HEVY_ID_MAX_CHARS, HTTP_STATUS, ROUTINE_ERROR_STATUS } from '../constants.js';
 import { requireHealthConsent } from './guards.js';
 import type { AppEnv } from '../app-env.js';
 
 // el lunes de una semana iso
 const weekSchema = z.string().refine((date) => isLocalDate(date) && weekStartOf(date) === date);
 const requestSchema = z.object({ weekStart: weekSchema, redo: z.boolean().optional() }).strict();
+const exerciseSchema = z.string().min(1).max(HEVY_ID_MAX_CHARS);
 const standingSchema = z.object({ enabled: z.boolean() }).strict();
 // la versión de la propuesta que vio el titular
 const decisionSchema = z.object({ updatedAt: z.number().int().nonnegative() }).strict();
@@ -52,6 +55,13 @@ weekly.get('/', (c) => {
   if (week === undefined) return status(c, lastClosedWeek(Date.now(), c.get('user').timezone ?? DEFAULT_TIMEZONE));
   const parsed = weekSchema.safeParse(week);
   return parsed.success ? status(c, parsed.data) : invalid(c);
+});
+
+weekly.get('/latest', (c) => c.json<LatestReviewResponse>({ review: latestReview(c.get('user').id, Date.now()) }));
+
+weekly.get('/lift', (c) => {
+  const exercise = exerciseSchema.safeParse(c.req.query(WEEKLY_QUERY.exercise));
+  return exercise.success ? c.json<LiftNotesResponse>({ notes: liftNotes(c.get('user').id, exercise.data, Date.now()) }) : invalid(c);
 });
 
 // bajo HEVY_AI_APPROVAL on_demand no hay lunes: solo el botón

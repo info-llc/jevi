@@ -1,6 +1,6 @@
 // la evaluación de un entreno contra el host falso: de punta a punta (pedirla por su id en el cuerpo, el run con su
 // prompt y sus tools, el bundle enviado con su hash, el lint rechazando ids y números inventados, informar), idempotente
-// por entreno y con cupo de una al día, la puerta de ia de hevy (bajo none solo el responsable; sin hevy conectado,
+// por entreno y con cupo diario, la puerta de ia de hevy (bajo none solo el responsable; sin hevy conectado,
 // tampoco; bajo on_demand solo el botón), el re-encolado, el fallo a la vista y su reapertura con el botón, las
 // evaluaciones previas, un run que se queda sin la puerta en cola, el feed en vivo y una pregunta al titular
 import assert from 'node:assert/strict';
@@ -9,11 +9,12 @@ import { and, eq } from 'drizzle-orm';
 import { QUESTION_STATUS, RUN_STATUS } from '@platform/runner-host';
 import type { FakeDaemon } from '@platform/runner-host/testing';
 import { AGENT_RUN_EVENT_KIND, V0_RESULT_STATUS } from '@platform/runner-protocol';
-import { addDays, DEFAULT_TIMEZONE, localDate, weekStartOf, type AgentRunFeed, type WorkoutBundle, type WorkoutEvaluationsResponse, type WorkoutEvaluationView } from '@jevi/contracts';
+import { addDays, DEFAULT_TIMEZONE, localDate, weekStartOf, type AgentRunFeed, type LiftNotesResponse, type WorkoutBundle, type WorkoutEvaluationsResponse, type WorkoutEvaluationView } from '@jevi/contracts';
 import { syntheticHistory } from '@jevi/metrics';
 import app from '../app.js';
 import { getDb } from '../db/connection.js';
 import { auditLog, hevyWorkout } from '../db/schema.js';
+import { recordAudit } from '../queries/audit.js';
 import { listHevyWorkouts } from '../queries/hevy.js';
 import { getWorkoutEvaluation } from '../queries/workout.js';
 import type { AgentExt } from '../services/agent/host.js';
@@ -70,10 +71,12 @@ async function workoutUser(sub: string, { daemon = true, hevy = true } = {}) {
 
 // lo que el agente escribiría citando solo el bundle enviado
 const evaluationFrom = (bundle: WorkoutBundle) => ({
+  focus: 'Rest a little longer.',
   summary: `You did ${bundle.fields.workout!.value.exercises} exercises in ${bundle.fields.workout!.value.durationMin} minutes.`,
   scores: bundle.fields.anchors.map((a) => ({ dimension: a.value.dimension, score: a.value.score })),
-  findings: [{ text: 'A steady session.', evidence: ['workout'] }],
-  recommendations: [{ text: 'Keep the same rest times.', success_metric: 'Same working sets next session', evidence: ['workout', bundle.fields.anchors[0]!.id] }],
+  findings: [{ area: 'training' as const, text: 'A steady session.', evidence: ['workout'] }],
+  recommendations: [{ area: 'training' as const, text: 'Keep the same rest times.', success_metric: 'Same working sets next session', evidence: ['workout', bundle.fields.anchors[0]!.id] }],
+  lifts: [{ exercise: bundle.fields.exercises[0]!.value.templateId, note: 'Solid sets: keep going.' }],
 });
 
 test('de punta a punta: el run lee el bundle del entreno, el lint rechaza lo inventado y el titular la ve e informa', async () => {
@@ -89,9 +92,9 @@ test('de punta a punta: el run lee el bundle del entreno, el lint rechaza lo inv
 
   const { run, token, principal } = await claim(host, user.daemon!);
   assert.deepEqual([principal.run!.kind, principal.run!.subjectKind, principal.run!.hevyDerived], ['workout', 'workout', true], 'su sujeto es de hevy: nace marcado');
-  assert.ok(run.prompt.includes('workout/2') && run.prompt.includes(AGENT_TOOL.submitWorkoutEvaluation) && run.prompt.includes(AGENT_TOOL.askUser));
+  assert.ok(run.prompt.includes('workout/3') && run.prompt.includes(AGENT_TOOL.submitWorkoutEvaluation) && run.prompt.includes(AGENT_TOOL.askUser));
   assert.deepEqual([run.policy.toolset.platformTools, toolNames(host, token)], [AGENT_KIND.workout.tools, AGENT_KIND.workout.tools]);
-  const early = await callTool(host, token, AGENT_TOOL.submitWorkoutEvaluation, { summary: 'ok', scores: [], findings: [], recommendations: [] });
+  const early = await callTool(host, token, AGENT_TOOL.submitWorkoutEvaluation, { focus: 'ok', summary: 'ok', scores: [], findings: [], recommendations: [], lifts: [] });
   assert.ok(!early.ok && early.text.includes(AGENT_TOOL.getWorkoutBundle), 'antes, el bundle');
 
   const sent = await callTool(host, token, AGENT_TOOL.getWorkoutBundle);
@@ -101,8 +104,12 @@ test('de punta a punta: el run lee el bundle del entreno, el lint rechaza lo inv
   assert.equal(getWorkoutEvaluation(user.userId, view.id)?.bundleHash, bundle.hash, 'se guarda el hash de lo enviado');
   assert.deepEqual(await callTool(host, token, AGENT_TOOL.getPriorWorkoutEvaluations), { ok: true, data: { evaluations: [] } });
 
+  const [lift] = evaluationFrom(bundle).lifts;
+  assert.ok((await callTool(host, token, AGENT_TOOL.getExerciseHistory, { exercise: lift!.exercise })).ok);
+  assert.deepEqual(Object.keys(getWorkoutEvaluation(user.userId, view.id)!.sent!.read!), [`exercise.${lift!.exercise}`], 'lo leído se guarda para poder citarlo');
+
   const valid = evaluationFrom(bundle);
-  const invented = await callTool(host, token, AGENT_TOOL.submitWorkoutEvaluation, { ...valid, findings: [{ text: 'Sleep was short.', evidence: ['sleep'] }] });
+  const invented = await callTool(host, token, AGENT_TOOL.submitWorkoutEvaluation, { ...valid, findings: [{ area: 'recovery', text: 'Sleep was short.', evidence: ['sleep'] }] });
   assert.ok(!invented.ok && invented.text.includes('findings[0].evidence[0]: unknown_id') && invented.text.includes(`${WORKOUT.maxAttempts - 1} attempts left`), 'un id inventado');
   const number = await callTool(host, token, AGENT_TOOL.submitWorkoutEvaluation, { ...valid, summary: 'You lifted 98765 kg.' });
   assert.ok(!number.ok && number.text.includes('summary number #1: number') && !number.text.includes('98765'), 'un número inventado, sin su valor');
@@ -113,7 +120,10 @@ test('de punta a punta: el run lee el bundle del entreno, el lint rechaza lo inv
   const [shown] = (await statusOf(user.token)).evaluations;
   assert.deepEqual((await statusOf(user.token, `?workout=${shown!.workoutId}`)).evaluations, [shown]);
   assert.deepEqual((await statusOf(user.token, '?workout=otro')).evaluations, []);
-  assert.deepEqual([shown!.status, shown!.live, shown!.evaluation?.schema, shown!.evaluation?.summary], ['done', false, 'workout_eval/1', valid.summary]);
+  assert.deepEqual([shown!.status, shown!.live, shown!.evaluation?.schema, shown!.evaluation?.summary], ['done', false, 'workout_eval/2', valid.summary]);
+  const notes = (await (await app.request(`/api/weekly/lift?exercise=${lift!.exercise}`, { headers: cookie(user.token) })).json()) as LiftNotesResponse;
+  assert.deepEqual(notes.notes.map(({ source, note }) => [source, note]), [[{ kind: 'workout', workoutId }, lift!.note]]);
+  assert.equal((await app.request('/api/weekly/lift', { headers: cookie(user.token) })).status, 400);
   assert.deepEqual(shown!.ai, { model: REPORTED_MODEL, provider: 'firstParty' });
   assert.equal((await send(testUser('workout-e2e-other').token, 'POST', `/api/workouts/evaluations/${view.id}/report`)).status, 404, 'solo el titular');
   assert.equal((await send(user.token, 'POST', `/api/workouts/evaluations/${view.id}/report`)).status, 204);
@@ -128,9 +138,13 @@ test('de punta a punta: el run lee el bundle del entreno, el lint rechaza lo inv
   const next = await claim(host, user.daemon!);
   const prior = await callTool(host, next.token, AGENT_TOOL.getPriorWorkoutEvaluations);
   assert.ok(prior.ok && prior.data.evaluations.length === 1 && prior.data.evaluations[0].evaluation.summary === valid.summary);
+
+  assert.equal(shown!.redoable, true);
+  const again = (await (await send(user.token, 'POST', '/api/workouts/evaluations', { workoutId, redo: true })).json()) as WorkoutEvaluationView;
+  assert.deepEqual([again.id, again.status, again.evaluation, again.redoable], [view.id, 'evaluating', null, false], 'repetida desde cero');
 });
 
-test('pedirla: el id del entreno va en el cuerpo, uno al día, sin runner a la vista', async () => {
+test('pedirla: el id del entreno va en el cuerpo, cupo diario, sin runner a la vista', async () => {
   const user = await workoutUser('workout-request');
   assert.equal((await send(user.token, 'POST', '/api/workouts/evaluations', {})).status, 400);
   assert.equal((await send(user.token, 'POST', '/api/workouts/evaluations', { workoutId: 'x'.repeat(65) })).status, 400);
@@ -152,9 +166,10 @@ test('pedirla: el id del entreno va en el cuerpo, uno al día, sin runner a la v
   assert.equal(audits(user.userId, 'ai.workout').length, 0, 'un run que no se crea no gasta el cupo');
   assert.equal(getWorkoutEvaluation(user.userId, (await statusOf(user.token)).evaluations[0]!.id)?.status, 'failed');
   assert.equal((await requestWorkout(user.token, user.workouts[0]!)).status, 202, 'y el botón la reabre');
+  Array.from({ length: WORKOUT.dailyQuota - 1 }, () => recordAudit(user.userId, 'ai.workout'));
   const quota = await requestWorkout(user.token, user.workouts[1]!);
   assert.deepEqual([quota.status, await quota.json()], [429, { error: 'quota' }]);
-  assert.equal(audits(user.userId, 'ai.workout').length, 1);
+  assert.equal(audits(user.userId, 'ai.workout').length, WORKOUT.dailyQuota);
 
   const idle = await workoutUser('workout-no-runner', { daemon: false });
   assert.equal((await statusOf(idle.token)).blocked, 'no_runner');

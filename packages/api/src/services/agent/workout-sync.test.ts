@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { after, afterEach, test } from 'node:test';
 import { and, eq, sql } from 'drizzle-orm';
 import { getDb } from '../../db/connection.js';
+import { recordAudit } from '../../queries/audit.js';
 import { auditLog, workoutEvaluation } from '../../db/schema.js';
 import { setAgentOptIn } from '../../queries/weekly.js';
 import { hevyTestEnv, testUser } from '../../testing/hevy-env.js';
@@ -48,7 +49,7 @@ async function syncedUser(sub: string, { runner = true, optIn = true } = {}) {
   return { userId, hevyUser };
 }
 
-test('la sync que trae un entreno nuevo la pide una vez; el backfill de antes de pedirla y un segundo entreno del día, no', async () => {
+test('la sync que trae un entreno nuevo la pide una vez; el backfill de antes de pedirla no; otro entreno del día, hasta su cupo', async () => {
   const { userId, hevyUser } = await syncedUser('wsync-poll');
   assert.equal(evaluations(userId).length, 0, 'el entreno del backfill empezó antes de pedirla');
   await syncHevy(userId);
@@ -64,7 +65,11 @@ test('la sync que trae un entreno nuevo la pide una vez; el backfill de antes de
 
   fake.putWorkout(hevyUser, makeWorkout('wsync-poll-second', Date.now() + HOUR_MS));
   await syncHevy(userId);
-  assert.deepEqual([evaluations(userId).length, quotaSpent(userId)], [1, 1], `${WORKOUT.dailyQuota} al día`);
+  assert.deepEqual([evaluations(userId).length, quotaSpent(userId)], [2, 2], 'dos entrenos en un día, dos evaluaciones');
+  Array.from({ length: WORKOUT.dailyQuota - 2 }, () => recordAudit(userId, 'ai.workout'));
+  fake.putWorkout(hevyUser, makeWorkout('wsync-poll-third', Date.now() + 2 * HOUR_MS));
+  await syncHevy(userId);
+  assert.deepEqual([evaluations(userId).length, quotaSpent(userId)], [2, WORKOUT.dailyQuota], 'pasado el cupo, ninguna');
 });
 
 test('el webhook de un entreno nuevo también la pide; quien no la pidió no la recibe', async () => {

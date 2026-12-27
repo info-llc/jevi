@@ -1,6 +1,6 @@
 // la evaluación de un entreno con el agente del titular (plan §9, j6b): una evaluación por entreno y su run de clase
 // workout nacen juntos (sin runner confirmado, sin los consentimientos, con la puerta de ia de hevy cerrada o pasado el
-// cupo de una cada 24 h, ninguno). todo su bundle sale de hevy: bajo HEVY_AI_APPROVAL none solo la tiene el responsable.
+// cupo de 24 h, ninguno). todo su bundle sale de hevy: bajo HEVY_AI_APPROVAL none solo la tiene el responsable.
 // la petición fija la lanza la sync al traer un entreno nuevo (empezado tras pedirla y hace menos de WORKOUT.freshMs),
 // nunca bajo on_demand (solo el botón). pedirla otra vez devuelve la misma sin gastar cupo; una fallida se reabre con el
 // botón. el agente la escribe con submit_workout_evaluation, con el lint de la semanal
@@ -44,6 +44,7 @@ export const workoutEvaluationView = (row: WorkoutEvaluationRow): WorkoutEvaluat
   live: runWorking(row.userId, row.runId),
   runId: row.runId,
   question: pendingQuestion(row.userId, row.runId),
+  redoable: row.status === 'done' && !runWorking(row.userId, row.runId),
 });
 
 // se puede pedir ahora: el runner y la ia, la salud (la ruta ya la exige; la petición fija, aquí) y la puerta de hevy
@@ -56,13 +57,14 @@ function workoutReady(userId: number): { host: AgentHost } | { error: AgentError
 
 /** la evaluación de un entreno: la que ya hay (sin cupo) o una nueva con su run; null si el entreno no existe, se
  *  borró en hevy o no tiene payload */
-export function requestWorkoutEvaluation(userId: number, workoutId: string, trigger: WeeklyTrigger, now: number): WorkoutEvaluationView | { error: AgentError } | null {
+export function requestWorkoutEvaluation(userId: number, workoutId: string, trigger: WeeklyTrigger, now: number, redo = false): WorkoutEvaluationView | { error: AgentError } | null {
   if (!hasSyncedHevyWorkout(userId, workoutId)) return null;
   const ready = workoutReady(userId);
   if ('error' in ready) return ready;
   const existing = getWorkoutEvaluationByWorkout(userId, workoutId);
-  // una fallida solo la reabre el botón
-  if (existing && (existing.status !== 'failed' || trigger === 'scheduled')) return workoutEvaluationView(existing);
+  // una fallida solo la reabre el botón; una hecha, solo si pide repetirla
+  const reopens = trigger === 'button' && (existing?.status === 'failed' || (redo && existing !== null && workoutEvaluationView(existing).redoable));
+  if (existing && !reopens) return workoutEvaluationView(existing);
   if (countAuditSince(userId, 'ai.workout', new Date(now - WORKOUT.quotaWindowMs)) >= WORKOUT.dailyQuota) return { error: AGENT_ERRORS.quota };
   // todo síncrono desde la comprobación hasta el audit: dos peticiones a la vez no pasan las dos el cupo, y una que no
   // llega a crear su run no lo gasta

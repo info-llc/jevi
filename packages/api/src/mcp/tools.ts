@@ -22,6 +22,7 @@ import {
   MEAL_INPUT_MAX_CHARS,
   MEAL_QUESTION_MAX_CHARS,
   normalizeGtin,
+  REVIEW_AREAS,
   ROUTINE_CHANGE_LIMITS,
   TARGETS_LIMITS,
   WEEKLY_EVAL_LIMITS,
@@ -167,6 +168,18 @@ const hevyDerived = (principal: AgentPrincipal): void => {
   if (run.subjectKind === 'week' && run.subjectId !== null) markWeeklyEvaluationHevyDerived(principal.userId, run.subjectId);
 };
 
+// el historial de un ejercicio o una rutina leídos tras el bundle se guardan con él: el lint deja citarlos
+const remember = (principal: AgentPrincipal, key: string, value: unknown): void => {
+  const run = runOf(principal);
+  if (run.subjectKind === 'week') {
+    const { id, sent } = evaluationOf(principal);
+    if (sent) saveWeeklySent(principal.userId, id, { ...sent, read: { ...sent.read, [key]: value } }, true);
+  } else if (run.subjectKind === 'workout') {
+    const { id, sent } = workoutOf(principal);
+    if (sent) saveWorkoutSent(principal.userId, id, { ...sent, read: { ...sent.read, [key]: value } });
+  }
+};
+
 // lo que el run vio: la base de propose_meal
 const seen = (principal: AgentPrincipal, refs: readonly (FoodRef | null)[]): void =>
   recordAgentFoodRefs(
@@ -207,7 +220,10 @@ const LINT_HINT: Readonly<Record<LintIssue['code'], string>> = {
   score_delta: 'more than one point from the anchor needs a delta_reason',
   too_many_recommendations: `at most ${WEEKLY_EVAL_LIMITS.recommendations} recommendations`,
   missing_metric: 'each recommendation needs a measurable success metric',
-  number: 'this number is not in the bundle: quote it as the bundle has it, or leave it out',
+  missing_training: 'the bundle has training: at least one recommendation with area training',
+  unknown_exercise: 'use the templateId of one of the exercises in the bundle',
+  duplicate_exercise: 'one note per exercise',
+  number: 'this number is not in the bundle or in what you read after it: quote it as it came, or leave it out',
   separator: 'no thousands separators: write 1000, not 1,000, 1.000 or 1 000',
   digits: 'write numbers with the digits 0-9',
 };
@@ -248,10 +264,12 @@ const refInput = z.string().min(1).max(REF_MAX_CHARS);
 const gramsInput = z.number().positive().max(MAX_ITEM_GRAMS);
 const evidenceInput = z.array(z.string().min(1).max(FIELD_ID_MAX_CHARS)).min(1).max(WEEKLY_EVAL_LIMITS.evidence);
 const reasonInput = z.string().min(1).max(WEEKLY_EVAL_LIMITS.reason);
+const areaInput = z.enum(REVIEW_AREAS);
 // la entrada de submit_evaluation y de submit_workout_evaluation; el tope de recomendaciones lo pone el lint (y gasta
 // un intento)
 const evaluationInput = z
   .object({
+    focus: z.string().min(1).max(WEEKLY_EVAL_LIMITS.focus),
     summary: z.string().min(1).max(WEEKLY_EVAL_LIMITS.summary),
     scores: z
       .array(
@@ -261,11 +279,12 @@ const evaluationInput = z
       )
       .max(ANCHOR_DIMENSIONS.length * 2),
     findings: z
-      .array(z.object({ text: z.string().min(1).max(WEEKLY_EVAL_LIMITS.text), evidence: evidenceInput }).strict())
+      .array(z.object({ area: areaInput, text: z.string().min(1).max(WEEKLY_EVAL_LIMITS.text), evidence: evidenceInput }).strict())
       .max(WEEKLY_EVAL_LIMITS.findings),
     recommendations: z
-      .array(z.object({ text: z.string().min(1).max(WEEKLY_EVAL_LIMITS.text), success_metric: z.string().max(WEEKLY_EVAL_LIMITS.metric), evidence: evidenceInput }).strict())
+      .array(z.object({ area: areaInput, text: z.string().min(1).max(WEEKLY_EVAL_LIMITS.text), success_metric: z.string().max(WEEKLY_EVAL_LIMITS.metric), evidence: evidenceInput }).strict())
       .max(WEEKLY_EVAL_LIMITS.findings),
+    lifts: z.array(z.object({ exercise: z.string().min(1).max(HEVY_ID_MAX_CHARS), note: z.string().min(1).max(WEEKLY_EVAL_LIMITS.note) }).strict()).max(WEEKLY_EVAL_LIMITS.lifts),
   })
   .strict();
 const macroGrams = z.number().finite().min(0).max(TARGETS_LIMITS.maxGrams);
@@ -472,12 +491,13 @@ export const agentTools: McpTool<AgentPrincipal>[] = [
   }),
   agentTool({
     name: AGENT_TOOL.getExerciseHistory,
-    description: 'The latest sessions of one exercise (by its Hevy exercise template id, as in get_routine), newest first, with every set.',
+    description: 'The latest sessions of one exercise (by its Hevy exercise template id, as in get_routine), newest first, with every set. After the bundle, its numbers can be quoted too.',
     input: z.object({ exercise: z.string().min(1).max(HEVY_ID_MAX_CHARS), sessions: z.number().int().min(1).max(HEVY_HISTORY.maxSessions).optional() }).strict(),
     access: TOOL_ACCESS.read,
     handler: ({ principal, input }) => {
       const sessions = exerciseHistory(principal.userId, input.exercise, input.sessions ?? HEVY_HISTORY.sessions, userOf(principal).timeZone);
       if (sessions.length) hevyDerived(principal);
+      if (sessions.length) remember(principal, `exercise.${input.exercise}`, sessions);
       return { sessions };
     },
   }),
@@ -490,6 +510,7 @@ export const agentTools: McpTool<AgentPrincipal>[] = [
       const found = routines(principal.userId, input.id);
       if (input.id !== undefined && !found.length) throw new ToolUserError('unknown routine id');
       if (found.length) hevyDerived(principal);
+      if (input.id !== undefined) remember(principal, `routine.${input.id}`, found);
       return { routines: found };
     },
   }),
@@ -511,7 +532,7 @@ export const agentTools: McpTool<AgentPrincipal>[] = [
       const userTargets = stored?.targets && (hevy || !stored.hevyDerived) ? stored.targets : null;
       const derived = bundle.hevy_derived || (userTargets !== null && stored?.hevyDerived === true);
       if (derived) hevyDerived(principal);
-      saveWeeklySent(principal.userId, evaluation.id, { bundle, goal, userTargets }, derived);
+      saveWeeklySent(principal.userId, evaluation.id, { bundle, goal, userTargets, ...(evaluation.sent?.read && { read: evaluation.sent.read }) }, derived);
       return { bundle, goal, userTargets };
     },
   }),
@@ -537,7 +558,7 @@ export const agentTools: McpTool<AgentPrincipal>[] = [
   agentTool({
     name: AGENT_TOOL.submitEvaluation,
     description:
-      'Submit the weekly review. jevi checks it in code against the bundle you received: evidence ids must be bundle field ids, every anchor gets one score (more than one point from it only with a delta_reason), every number must be one the bundle contains, and each recommendation needs a success metric. A rejected call costs one attempt; a later valid call replaces the earlier one.',
+      'Submit the weekly review. jevi checks it in code against the bundle you received: evidence ids must be bundle field ids, every anchor gets one score (more than one point from it only with a delta_reason), every number must be one you received (the bundle, or an exercise or routine you read after it), each recommendation needs an area and a success metric, and lifts holds one note per exercise of the bundle. A rejected call costs one attempt; a later valid call replaces the earlier one.',
     input: evaluationInput,
     access: TOOL_ACCESS.write,
     handler: ({ principal, input }) => {
@@ -563,7 +584,7 @@ export const agentTools: McpTool<AgentPrincipal>[] = [
       const bundle = workoutBundle(principal.userId, timeZone, evaluation.workoutId, goalOf(getUserGoal(principal.userId)), localDate(Date.now(), timeZone));
       if (!bundle) throw new ToolUserError('this workout is no longer in Hevy');
       hevyDerived(principal);
-      saveWorkoutSent(principal.userId, evaluation.id, { bundle });
+      saveWorkoutSent(principal.userId, evaluation.id, { bundle, ...(evaluation.sent?.read && { read: evaluation.sent.read }) });
       return { bundle };
     },
   }),
@@ -583,7 +604,7 @@ export const agentTools: McpTool<AgentPrincipal>[] = [
   agentTool({
     name: AGENT_TOOL.submitWorkoutEvaluation,
     description:
-      'Submit the workout evaluation. jevi checks it in code against the bundle you received: evidence ids must be bundle field ids, every anchor gets one score (more than one point from it only with a delta_reason), every number must be one the bundle contains, and each recommendation needs a success metric. A rejected call costs one attempt; a later valid call replaces the earlier one.',
+      'Submit the workout evaluation. jevi checks it in code against the bundle you received: evidence ids must be bundle field ids, every anchor gets one score (more than one point from it only with a delta_reason), every number must be one you received (the bundle, or an exercise or routine you read after it), each recommendation needs an area and a success metric, and lifts holds one note per exercise of the bundle. A rejected call costs one attempt; a later valid call replaces the earlier one.',
     input: evaluationInput,
     access: TOOL_ACCESS.write,
     handler: ({ principal, input }) => {
