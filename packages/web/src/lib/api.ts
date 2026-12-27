@@ -50,6 +50,8 @@ import type {
   UserFood,
   UserFoodInput,
   GoalResponse,
+  LatestReviewResponse,
+  LiftNotesResponse,
   WeeklyEvaluationView,
   WeeklyProposalDecision,
   WeeklyStatusResponse,
@@ -123,6 +125,8 @@ export const api = {
   confirmMealEstimate: (id: number, body: MealEstimateConfirm) => post<DayLogResponse>(`/api/meal-estimates/${id}/confirm`, body),
   discardMealEstimate: (id: number) => post<void>(`/api/meal-estimates/${id}/discard`),
   requestMealPhotoEstimate,
+  latestReview: () => get<LatestReviewResponse>('/api/weekly/latest'),
+  liftNotes: (exercise: string) => get<LiftNotesResponse>(`/api/weekly/lift?${query({ [WEEKLY_QUERY.exercise]: exercise })}`),
   weekly: (week: string) => get<WeeklyStatusResponse>(`/api/weekly?${query({ [WEEKLY_QUERY.week]: week })}`),
   requestWeekly: (weekStart: string, redo = false) => post<WeeklyEvaluationView>('/api/weekly', { weekStart, ...(redo && { redo }) }),
   setWeeklyStanding: (enabled: boolean) => put<void>('/api/weekly/standing', { enabled }),
@@ -134,7 +138,7 @@ export const api = {
   workoutEvaluations: (workoutId?: string) =>
     get<WorkoutEvaluationsResponse>(`/api/workouts/evaluations${workoutId ? `?${new URLSearchParams({ [WORKOUT_EVALUATIONS_QUERY.workout]: workoutId })}` : ''}`),
   // el id de hevy va en el cuerpo, nunca en la ruta
-  requestWorkoutEvaluation: (workoutId: string) => post<WorkoutEvaluationView>('/api/workouts/evaluations', { workoutId }),
+  requestWorkoutEvaluation: (workoutId: string, redo = false) => post<WorkoutEvaluationView>('/api/workouts/evaluations', { workoutId, ...(redo && { redo }) }),
   setWorkoutStanding: (enabled: boolean) => put<void>('/api/workouts/standing', { enabled }),
   reportWorkoutEvaluation: (id: number) => post<void>(`/api/workouts/evaluations/${id}/report`),
   answerAgentQuestion: (id: number, answer: string) => post<void>(`/api/agent/questions/${id}/answer`, { answer }),

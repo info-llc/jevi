@@ -104,12 +104,6 @@
   {#if status.blocked}
     <p class="muted small">{m.weekly_setup()} <a href={AGENT_SETTINGS_PATH}>{m.estimate_settings_link()}</a></p>
   {/if}
-  {#if status.scheduled && !readonly}
-    <label class="check">
-      <input type="checkbox" checked={status.standing} disabled={busy} onchange={(event) => run('petición fija', () => api.setWeeklyStanding(event.currentTarget.checked))} />
-      {m.weekly_standing()}
-    </label>
-  {/if}
 
   {#if !closedWeek}
     <p class="muted small">{m.weekly_open()} <a href={`?${WEEK_PARAM}=${shiftWeek(week, -1)}`}>{m.weekly_last_week()}</a></p>
@@ -187,6 +181,12 @@
         </div>
       {/if}
     </article>
+  {/if}
+  {#if status.scheduled && !readonly}
+    <label class="check">
+      <input type="checkbox" checked={status.standing} disabled={busy} onchange={(event) => run('petición fija', () => api.setWeeklyStanding(event.currentTarget.checked))} />
+      {m.weekly_standing()}
+    </label>
   {/if}
   {#each errors as error (error)}<p class="error" role="alert">{error}</p>{/each}
 </section>

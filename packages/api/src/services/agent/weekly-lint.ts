@@ -1,7 +1,8 @@
 // el lint de submit_evaluation y de submit_workout_evaluation (plan §9), en código y contra lo que se envió al agente (el
 // bundle de la semana o del entreno): cada id de evidencia es un campo
-// del bundle enviado; cada ancla lleva su puntuación, a ±1 del código o con delta_reason; como mucho 3
-// recomendaciones, cada una con su métrica de éxito; y cada número citado está en lo enviado (a un 1 % o redondeado),
+// del bundle enviado; cada ancla lleva su puntuación, a ±1 del código o con delta_reason; las
+// recomendaciones, hasta su tope y con su métrica de éxito, con alguna de entreno si el bundle lo trae; cada ejercicio
+// comentado es del bundle, una vez; y cada número citado está en lo enviado (a un 1 % o redondeado),
 // salvo los enteros pequeños sin decimales. el texto llega en nfkc (lo que se guarda es lo que se miró), limpio y con su
 // tope: sin dígitos no ascii ni separadores de miles (1.000, 1,000 o 1 000 no son un 1). los problemas no llevan
 // valores: la ruta del campo, un código y, en un número, su ordinal dentro de ese texto
@@ -14,6 +15,8 @@ import {
   type Goal,
   type UserTargets,
   type WeekBundle,
+  type ReviewArea,
+  type ReviewLift,
   type WeeklyFinding,
   type WeeklyRecommendation,
   type WeeklyScore,
@@ -23,10 +26,12 @@ import { WEEKLY_LINT } from '../../constants.js';
 import { oneLine, plainText } from './untrusted.js';
 
 export interface EvaluationInput {
+  focus: string;
   summary: string;
   scores: { dimension: AnchorDimension; score: number; delta_reason?: string | undefined }[];
-  findings: { text: string; evidence: string[] }[];
-  recommendations: { text: string; success_metric: string; evidence: string[] }[];
+  findings: { area: ReviewArea; text: string; evidence: string[] }[];
+  recommendations: { area: ReviewArea; text: string; success_metric: string; evidence: string[] }[];
+  lifts: { exercise: string; note: string }[];
 }
 
 export const LINT_ISSUES = [
@@ -38,6 +43,9 @@ export const LINT_ISSUES = [
   'score_delta',
   'too_many_recommendations',
   'missing_metric',
+  'missing_training',
+  'unknown_exercise',
+  'duplicate_exercise',
   'number',
   'separator',
   'digits',
@@ -52,11 +60,13 @@ export interface LintIssue {
 
 export type LintResult<S extends string> = { evaluation: EvaluationBody & { schema: S } } | { issues: LintIssue[] };
 
-/** lo que recibió el agente (WeeklySent, WorkoutSent): el bundle y, en la semanal, el objetivo y los objetivos propios */
+/** lo que recibió el agente (WeeklySent, WorkoutSent): el bundle, lo que leyó aparte (un ejercicio, una rutina) y, en la
+ *  semanal, el objetivo y los objetivos propios */
 export interface LintSent {
   bundle: WeekBundle | WorkoutBundle;
   goal?: Goal;
   userTargets?: UserTargets | null;
+  read?: Record<string, unknown>;
 }
 
 const NUMBER_RE = /\d+(?:[.,]\d+)?/g;
@@ -106,7 +116,7 @@ export function citableOf(sent: LintSent, extra: unknown = null): Citable {
   const ids = new Set(fieldsOf(sent.bundle.fields).map((f) => f.id));
   const sentLeaves = { numbers: [] as number[], strings: [] as string[] };
   const extraLeaves = { numbers: [] as number[], strings: [] as string[] };
-  leaves({ fields: sent.bundle.fields, goal: sent.goal, userTargets: sent.userTargets }, sentLeaves);
+  leaves({ fields: sent.bundle.fields, goal: sent.goal, userTargets: sent.userTargets, read: sent.read }, sentLeaves);
   leaves(extra, extraLeaves);
   const week = 'weekStart' in sent.bundle ? [sent.bundle.weekStart, sent.bundle.weekEnd] : [];
   const dates = [...week, ...sentLeaves.strings.filter((leaf) => LOCAL_DATE_RE.test(leaf))];
@@ -152,6 +162,7 @@ export function lintEvaluation<S extends string>(input: EvaluationInput, sent: L
     return [...new Set(list)];
   };
 
+  const focus = text('focus', input.focus, WEEKLY_EVAL_LIMITS.focus);
   const summary = text('summary', input.summary, WEEKLY_EVAL_LIMITS.summary, plainText);
   const seen = new Set<AnchorDimension>();
   const scores = input.scores.flatMap((score, i): WeeklyScore[] => {
@@ -166,16 +177,29 @@ export function lintEvaluation<S extends string>(input: EvaluationInput, sent: L
   });
   [...anchors.keys()].filter((dimension) => !seen.has(dimension)).forEach((dimension) => issues.push({ path: `scores(${dimension})`, code: 'missing_score' }));
   const findings = input.findings.map(
-    (finding, i): WeeklyFinding => ({ text: text(`findings[${i}].text`, finding.text, WEEKLY_EVAL_LIMITS.text), evidence: evidence(`findings[${i}]`, finding.evidence) }),
+    (finding, i): WeeklyFinding => ({ area: finding.area, text: text(`findings[${i}].text`, finding.text, WEEKLY_EVAL_LIMITS.text), evidence: evidence(`findings[${i}]`, finding.evidence) }),
   );
   if (input.recommendations.length > WEEKLY_EVAL_LIMITS.recommendations) issues.push({ path: 'recommendations', code: 'too_many_recommendations' });
   const recommendations = input.recommendations.map((rec, i): WeeklyRecommendation => {
     const path = `recommendations[${i}]`;
     return {
+      area: rec.area,
       text: text(`${path}.text`, rec.text, WEEKLY_EVAL_LIMITS.text),
       successMetric: text(`${path}.success_metric`, rec.success_metric, WEEKLY_EVAL_LIMITS.metric, oneLine, 'missing_metric'),
       evidence: evidence(path, rec.evidence),
     };
   });
-  return issues.length ? { issues } : { evaluation: { schema, summary, scores, findings, recommendations } };
+  if (sent.bundle.fields.advice.length && !input.recommendations.some((rec) => rec.area === 'training')) issues.push({ path: 'recommendations', code: 'missing_training' });
+  const titles = new Map(sent.bundle.fields.exercises.map(({ value }) => [value.templateId, value.title]));
+  const commented = new Set<string>();
+  const lifts = input.lifts.flatMap((lift, i): ReviewLift[] => {
+    const path = `lifts[${i}]`;
+    const title = titles.get(lift.exercise);
+    if (title === undefined) issues.push({ path, code: 'unknown_exercise' });
+    else if (commented.has(lift.exercise)) issues.push({ path, code: 'duplicate_exercise' });
+    commented.add(lift.exercise);
+    const note = text(`${path}.note`, lift.note, WEEKLY_EVAL_LIMITS.note);
+    return title === undefined ? [] : [{ exercise: lift.exercise, title, note }];
+  });
+  return issues.length ? { issues } : { evaluation: { schema, focus, summary, scores, findings, recommendations, lifts } };
 }

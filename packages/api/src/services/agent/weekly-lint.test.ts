@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ANCHOR_DIMENSIONS, DEFAULT_GOAL, WEEKLY_EVAL_LIMITS, WEEKLY_EVAL_SCHEMA } from '@jevi/contracts';
-import { buildWeekBundle, syntheticHistory } from '@jevi/metrics';
+import { buildWeekBundle, nutritionOnly, syntheticHistory } from '@jevi/metrics';
 import { citableOf, lintEvaluation, lintNumbers, type EvaluationInput } from './weekly-lint.js';
 import type { WeeklySent } from '../../db/schema.js';
 
@@ -18,11 +18,17 @@ const bundle = buildWeekBundle(history, { asOf: '2026-11-20', goal: DEFAULT_GOAL
 const sent: WeeklySent = { bundle, goal: DEFAULT_GOAL, userTargets: null };
 const { intake, weight, prs } = bundle.fields;
 
+const lift = bundle.fields.exercises[0]!.value;
 const valid = (): EvaluationInput => ({
+  focus: 'Add a second leg day.',
   summary: `You logged ${intake!.value.completeDays} complete days at ${intake!.value.meanKcal} kcal on average; trend ${weight!.value.trendKg} kg.`,
   scores: bundle.fields.anchors.map((a) => ({ dimension: a.value.dimension, score: a.value.score })),
-  findings: [{ text: `Protein averaged ${Math.round(intake!.value.meanProtein!)} g.`, evidence: ['intake', 'anchor.protein'] }],
-  recommendations: [{ text: 'Log every meal on 2 more days.', success_metric: `${WEEKLY_EVAL_LIMITS.recommendations} more complete days`, evidence: ['intake'] }],
+  findings: [{ area: 'nutrition', text: `Protein averaged ${Math.round(intake!.value.meanProtein!)} g.`, evidence: ['intake', 'anchor.protein'] }],
+  recommendations: [
+    { area: 'nutrition', text: 'Log every meal on 2 more days.', success_metric: `${WEEKLY_EVAL_LIMITS.recommendations} more complete days`, evidence: ['intake'] },
+    { area: 'training', text: `Take ${lift.title} one rep further.`, success_metric: 'One more rep on every set', evidence: ['training'] },
+  ],
+  lifts: [{ exercise: lift.templateId, note: 'Steady for weeks: hold the load.' }],
 });
 const codes = (input: EvaluationInput) => {
   const result = lintEvaluation(input, sent, WEEKLY_EVAL_SCHEMA);
@@ -36,7 +42,7 @@ test('el bundle sintético trae lo que el lint necesita', () => {
 test('una evaluación que solo cita lo enviado pasa, limpia y con sus anclas', () => {
   const result = lintEvaluation({ ...valid(), summary: `  ${valid().summary}​  ` }, sent, WEEKLY_EVAL_SCHEMA);
   assert.ok('evaluation' in result, JSON.stringify('issues' in result && result.issues));
-  assert.equal(result.evaluation.schema, 'weekly_eval/1');
+  assert.equal(result.evaluation.schema, 'weekly_eval/2');
   assert.ok(!result.evaluation.summary.includes('​'));
   assert.deepEqual(
     result.evaluation.scores.map((s) => [s.dimension, s.score - s.anchor, s.deltaReason]),
@@ -71,7 +77,7 @@ test('redondeado o a un 1 % vale; un 2 % fuera, no', () => {
 test('los ids y las fechas del bundle no son números citados', () => {
   const pr = prs[0]!;
   const input = valid();
-  input.findings.push({ text: `New best in ${pr.id} on ${pr.value.date} (${bundle.weekStart} to ${bundle.weekEnd}).`, evidence: [pr.id] });
+  input.findings.push({ area: 'training', text: `New best in ${pr.id} on ${pr.value.date} (${bundle.weekStart} to ${bundle.weekEnd}).`, evidence: [pr.id] });
   assert.deepEqual(codes(input), []);
 });
 
@@ -88,9 +94,9 @@ test('las anclas: todas, una vez, y a más de ±1 solo con delta_reason', () => 
   assert.ok(second, 'hay más de un ancla');
 });
 
-test('como mucho 3 recomendaciones, cada una con su métrica de éxito', () => {
-  const rec = valid().recommendations[0]!;
-  assert.deepEqual(codes({ ...valid(), recommendations: [rec, rec, rec, rec] }), [{ path: 'recommendations', code: 'too_many_recommendations' }]);
+test('las recomendaciones, hasta su tope, cada una con su métrica de éxito', () => {
+  const rec = valid().recommendations[1]!;
+  assert.deepEqual(codes({ ...valid(), recommendations: Array.from({ length: WEEKLY_EVAL_LIMITS.recommendations + 1 }, () => rec) }), [{ path: 'recommendations', code: 'too_many_recommendations' }]);
   assert.deepEqual(codes({ ...valid(), recommendations: [{ ...rec, success_metric: ' ​ ' }] }), [{ path: 'recommendations[0].success_metric', code: 'missing_metric' }]);
   assert.deepEqual(codes({ ...valid(), summary: '\u0007' }), [{ path: 'summary', code: 'empty' }]);
 });
@@ -132,4 +138,28 @@ test('lintNumbers: el motivo de una propuesta cita lo enviado o la propia propue
   assert.deepEqual(lintNumbers('reason', 'Down to 2.250 kcal.', citable), [{ path: 'reason', code: 'separator' }]);
   const nothing = { numbers: [], literals: [], ids: new Set<string>() };
   assert.deepEqual(lintNumbers('reason', 'Eat 3 meals, not 3.0.', nothing), [{ path: 'reason', code: 'number', nth: 2 }], 'con decimales, no es un entero libre');
+});
+
+test('con entrenos en el bundle, al menos una recomendación de entreno; sin ellos, no hace falta', () => {
+  const food = { ...valid(), recommendations: valid().recommendations.slice(0, 1) };
+  assert.deepEqual(codes(food), [{ path: 'recommendations', code: 'missing_training' }]);
+  const nutrition = nutritionOnly(bundle);
+  const scores = nutrition.fields.anchors.map((a) => ({ dimension: a.value.dimension, score: a.value.score }));
+  const result = lintEvaluation({ ...food, scores, lifts: [] }, { ...sent, bundle: nutrition }, WEEKLY_EVAL_SCHEMA);
+  assert.ok(!('issues' in result) || result.issues.every((issue) => issue.code !== 'missing_training'));
+});
+
+test('cada ejercicio comentado es del bundle y va una vez; su nombre lo pone jevi', () => {
+  const result = lintEvaluation(valid(), sent, WEEKLY_EVAL_SCHEMA);
+  assert.deepEqual('evaluation' in result && result.evaluation.lifts, [{ exercise: lift.templateId, title: lift.title, note: valid().lifts[0]!.note }]);
+  const [note] = valid().lifts;
+  assert.deepEqual(codes({ ...valid(), lifts: [note!, note!, { exercise: 'otro', note: 'x' }] }), [{ path: 'lifts[1]', code: 'duplicate_exercise' }, { path: 'lifts[2]', code: 'unknown_exercise' }]);
+  assert.deepEqual(codes({ ...valid(), lifts: [{ ...note!, note: 'You moved 98765 kg.' }], focus: 'Eat 98765 kcal.' }), [{ path: 'focus', code: 'number', nth: 1 }, { path: 'lifts[0].note', code: 'number', nth: 1 }]);
+});
+
+test('lo que leyó de un ejercicio tras el bundle también se puede citar', () => {
+  const input = { ...valid(), lifts: [{ exercise: lift.templateId, note: 'You did 98765 kg on 2025-02-03.' }] };
+  assert.equal(codes(input).length > 0, true);
+  const result = lintEvaluation(input, { ...sent, read: { 'exercise.x': [{ date: '2025-02-03', sets: [{ weightKg: 98765 }] }] } }, WEEKLY_EVAL_SCHEMA);
+  assert.ok('evaluation' in result, JSON.stringify('issues' in result && result.issues));
 });

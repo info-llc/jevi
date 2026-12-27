@@ -13,6 +13,9 @@ import {
   localDate,
   weekStartOf,
   type AgentError,
+  type EvaluationBody,
+  type LatestReview,
+  type LiftNote,
   type RoutineChangeProposal,
   type TargetIssue,
   type TargetsProposal,
@@ -33,6 +36,7 @@ import {
   getWeeklyProposal,
   hasAgentOptIn,
   listAgentOptIns,
+  listPriorEvaluations,
   listWeeklyProposals,
   markWeeklyEvaluationReported,
   moveWeeklyEvaluation,
@@ -40,12 +44,13 @@ import {
   setWeeklyEvaluationRun,
   type SeenProposal,
 } from '../../queries/weekly.js';
+import { listDoneWorkoutEvaluations } from '../../queries/workout.js';
 import { getRoutineProposalOfWeekly } from '../../queries/routines.js';
 import { setUserTargets } from '../metrics.js';
 import { confirmAgentRoutineChange, routineProposalView, storedRoutine } from '../routines.js';
 import { exerciseState } from '../hevy/routine-body.js';
 import type { WeeklyEvaluationRow, WeeklyProposalRow } from '../../db/schema.js';
-import { AGENT_KIND, WEEKLY, type RoutineApplyError } from '../../constants.js';
+import { AGENT_KIND, LIFT_NOTES, WEEKLY, type RoutineApplyError } from '../../constants.js';
 import { agentAccess } from './access.js';
 import { agentReady } from './meal-estimates.js';
 import type { AgentRun } from './host.js';
@@ -133,6 +138,27 @@ export function weeklyStatus(userId: number, weekStart: string): WeeklyStatusRes
     blocked: 'error' in ready ? ready.error : null,
     evaluation: row && weeklyEvaluationView(row),
   };
+}
+
+/** la última revisión hecha, si sigue reciente (WEEKLY.latestWeeks): su foco y sus recomendaciones, para hoy y entreno */
+export function latestReview(userId: number, now: number): LatestReview | null {
+  const row = listPriorEvaluations(userId, localDate(now, timezoneOf(userId)), 1, { hevy: true })[0];
+  if (!row?.evaluation || row.weekStart < addDays(lastClosedWeek(now, timezoneOf(userId)), (1 - WEEKLY.latestWeeks) * DAYS_PER_WEEK)) return null;
+  return { weekStart: row.weekStart, focus: row.evaluation.focus ?? null, recommendations: row.evaluation.recommendations };
+}
+
+/** lo que las últimas revisiones y evaluaciones dijeron de un ejercicio */
+export function liftNotes(userId: number, exercise: string, now: number): LiftNote[] {
+  const noteOf = (evaluation: EvaluationBody | null) => evaluation?.lifts?.find((lift) => lift.exercise === exercise)?.note;
+  const weekly = listPriorEvaluations(userId, localDate(now, timezoneOf(userId)), LIFT_NOTES.reviews, { hevy: true }).flatMap((row): LiftNote[] => {
+    const note = noteOf(row.evaluation);
+    return note ? [{ source: { kind: 'weekly', weekStart: row.weekStart }, createdAt: row.createdAt.getTime(), note }] : [];
+  });
+  const workouts = listDoneWorkoutEvaluations(userId, LIFT_NOTES.reviews).flatMap((row): LiftNote[] => {
+    const note = noteOf(row.evaluation);
+    return note ? [{ source: { kind: 'workout', workoutId: row.workoutId }, createdAt: row.createdAt.getTime(), note }] : [];
+  });
+  return [...weekly, ...workouts].sort((a, b) => b.createdAt - a.createdAt).slice(0, LIFT_NOTES.shown);
 }
 
 /** el tick de los lunes: desde las 06:00 de cada zona, la semana anterior de quien lo pidió (nunca bajo on_demand).

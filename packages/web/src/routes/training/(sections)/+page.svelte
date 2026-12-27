@@ -9,6 +9,7 @@
   import { dateOfStart, today } from '$lib/nutrition';
   import { readyToRaise, trainedWeek } from '$lib/today';
   import HealthConsent from '$lib/components/HealthConsent.svelte';
+  import ReviewFocus from '$lib/components/metrics/ReviewFocus.svelte';
   import RoutineProposal from '$lib/components/metrics/RoutineProposal.svelte';
   import WeekNav from '$lib/components/metrics/WeekNav.svelte';
   import NextLoads from '$lib/components/today/NextLoads.svelte';
@@ -68,6 +69,7 @@
     </div>
     <div class="column">
       {#if data.next}<NextSession next={data.next} />{:else if current && advice.length}<NextLoads ready={readyToRaise(advice)} />{/if}
+      {#if data.latest}<ReviewFocus review={data.latest} area="training" />{/if}
       {#if current && insights.length}<Insights {insights} />{/if}
       {#if current && data.proposals.length}
         <section class="card">

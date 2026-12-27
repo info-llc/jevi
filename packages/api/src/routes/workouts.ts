@@ -14,7 +14,7 @@ import { requireHealthConsent } from './guards.js';
 import type { AppEnv } from '../app-env.js';
 
 const workoutIdSchema = z.string().min(1).max(HEVY_ID_MAX_CHARS);
-const requestSchema = z.object({ workoutId: workoutIdSchema }).strict();
+const requestSchema = z.object({ workoutId: workoutIdSchema, redo: z.boolean().optional() }).strict();
 const statusQuery = z.object({ [WORKOUT_EVALUATIONS_QUERY.workout]: workoutIdSchema.optional() });
 const standingSchema = z.object({ enabled: z.boolean() }).strict();
 
@@ -43,7 +43,7 @@ workouts.put('/standing', async (c) => {
 workouts.post('/evaluations', async (c) => {
   const body = requestSchema.safeParse(await c.req.json().catch(() => null));
   if (!body.success) return invalid(c);
-  const result = requestWorkoutEvaluation(c.get('user').id, body.data.workoutId, 'button', Date.now());
+  const result = requestWorkoutEvaluation(c.get('user').id, body.data.workoutId, 'button', Date.now(), body.data.redo);
   if (!result) return notFound(c);
   return 'error' in result ? c.json({ error: result.error }, AGENT_ERROR_STATUS[result.error]) : c.json<WorkoutEvaluationView>(result, HTTP_STATUS.accepted);
 });

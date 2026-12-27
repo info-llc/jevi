@@ -13,10 +13,10 @@ export const load: PageLoad = async ({ depends, parent }) => {
   const { hevy, demo, readonly } = await parent();
   const trains = !!hevy?.connection || demo;
   const loaded = await ifConsented(
-    Promise.all([api.day(today()), api.weights(), api.savedMeals(), metricsApi.week(currentWeek()), metricsApi.goal(), trains ? api.hevyWorkouts() : null, trains ? metricsApi.next() : null]),
+    Promise.all([api.day(today()), api.weights(), api.savedMeals(), metricsApi.week(currentWeek()), metricsApi.goal(), trains ? api.hevyWorkouts() : null, trains ? metricsApi.next() : null, api.latestReview()]),
   );
   if (!loaded && !readonly) redirect(HTTP_TEMPORARY_REDIRECT, SETUP_PATH);
-  if (!loaded) return { day: null, weights: [], savedMeals: [], week: null, goal: null, workouts: null, next: null };
-  const [day, weights, savedMeals, week, goal, workouts, session] = loaded;
-  return { day, weights: weights.entries, savedMeals: savedMeals.meals, week, goal, workouts: workouts?.workouts ?? null, next: session?.next ?? null };
+  if (!loaded) return { day: null, weights: [], savedMeals: [], week: null, goal: null, workouts: null, next: null, review: null };
+  const [day, weights, savedMeals, week, goal, workouts, session, { review }] = loaded;
+  return { day, weights: weights.entries, savedMeals: savedMeals.meals, week, goal, workouts: workouts?.workouts ?? null, next: session?.next ?? null, review };
 };

@@ -1,13 +1,13 @@
-// la evaluación de un entreno (j6b): el agente del titular interpreta su workout_bundle/1 (workout_eval/1, con el mismo
-// lint que la semanal) tras sincronizarse un entreno nuevo (petición fija, como mucho una al día) o con el botón. todo
+// la evaluación de un entreno (j6b): el agente del titular interpreta su workout_bundle/1 (workout_eval/2, con el mismo
+// lint que la semanal) tras sincronizarse un entreno nuevo (petición fija, una por entreno) o con el botón. todo
 // sale de hevy: solo con la puerta de ia de hevy abierta
 import type { AgentError, AgentQuestionView, AiLabel } from './agent.js';
 import type { EvaluationBody, WeeklyStatus, WeeklyTrigger } from './weekly.js';
 
-export const WORKOUT_EVAL_SCHEMA = 'workout_eval/1';
+export const WORKOUT_EVAL_SCHEMA = 'workout_eval/2';
 
 export interface WorkoutEvaluation extends EvaluationBody {
-  schema: typeof WORKOUT_EVAL_SCHEMA;
+  schema: typeof WORKOUT_EVAL_SCHEMA | 'workout_eval/1';
 }
 
 // trigger y status son los de la semanal: petición fija o botón; evaluating, done o failed
@@ -23,6 +23,8 @@ export interface WorkoutEvaluationView {
   live: boolean;
   runId: number | null;
   question: AgentQuestionView | null;
+  // una hecha se puede repetir (la sustituye)
+  redoable: boolean;
 }
 
 export const WORKOUT_EVALUATIONS_QUERY = { workout: 'workout' } as const;
@@ -40,4 +42,6 @@ export interface WorkoutEvaluationsResponse {
 
 export interface WorkoutEvaluationRequest {
   workoutId: string;
+  // repetir la que ya hay
+  redo?: boolean;
 }
