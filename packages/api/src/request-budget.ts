@@ -12,8 +12,9 @@ export interface Clock {
 const realClock: Clock = { now: () => Date.now(), sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) };
 
 export interface RequestBudget {
-  /** reserva un hueco y espera a su turno; con maxWaitMs lanza BudgetBusyError en vez de esperar más */
-  take(maxWaitMs?: number): Promise<void>;
+  /** reserva un hueco (o `count`, todos o ninguno) y espera a su turno; con maxWaitMs lanza BudgetBusyError en vez de
+   *  esperar más */
+  take(maxWaitMs?: number, count?: number): Promise<void>;
   /** ninguna petición nueva hasta dentro de ms */
   pause(ms: number): void;
 }
@@ -26,12 +27,15 @@ export function createRequestBudget({ requests, windowMs }: { requests: number; 
   let next = 0;
   let pausedUntil = 0;
   return {
-    take(maxWaitMs = Number.POSITIVE_INFINITY) {
+    take(maxWaitMs = Number.POSITIVE_INFINITY, count = 1) {
       const now = clock.now();
-      const at = Math.max(now, slots[next]! + windowMs, pausedUntil);
+      if (count > requests) return Promise.reject(new BudgetBusyError(`más de ${requests} huecos a la vez`));
+      const turns = Array.from({ length: count }, (_, i) => Math.max(now, slots[(next + i) % requests]! + windowMs, pausedUntil));
+      // los huecos van en orden: el último es el que más espera
+      const at = turns.at(-1) ?? now;
       if (at - now > maxWaitMs) return Promise.reject(new BudgetBusyError(`presupuesto agotado durante ${at - now} ms`));
-      slots[next] = at;
-      next = (next + 1) % requests;
+      turns.forEach((turn, i) => (slots[(next + i) % requests] = turn));
+      next = (next + count) % requests;
       return at > now ? clock.sleep(at - now) : Promise.resolve();
     },
     pause(ms) {

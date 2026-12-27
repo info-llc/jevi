@@ -68,8 +68,9 @@ test('aplicar: GET, PUT del cuerpo entero sin los campos de solo lectura y con l
     {
       routine: {
         ...routine,
-        exercises: exercises.map(({ index: _index, title: _title, pinned_notes: _pinned, sets, ...exercise }) => ({
+        exercises: exercises.map(({ index: _index, title: _title, notes, pinned_notes: _pinned, sets, ...exercise }) => ({
           ...exercise,
+          pinned_notes: [{ content: notes }],
           sets: sets.map(({ index: _i, ...set }) => (exercise.exercise_template_id === BENCH && set.type === 'normal' ? { ...set, weight_kg: NEXT_KG } : set)),
         })),
       },

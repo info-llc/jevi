@@ -45,7 +45,7 @@ import { AGENT_TEXT_MAX, API_ERRORS, HEVY_INTERACTIVE_WAIT_MS, HEVY_PROBE_TITLE_
 import { agentAccess } from './agent/access.js';
 import { oneLine } from './agent/untrusted.js';
 import { HevyHttpError, HevyInvalidGrantError, reserveRoutineCreate, reserveRoutineWrite, type HevyApi, type HevyRoutinePost, type HevyRoutinePut } from './hevy/client.js';
-import { exerciseState, pinnedNotes, plannedReps, ROUTINE_NOTES_KEY, routineChangeIssues, ROUTINE_PINNED_NOTES_KEY, routineDrift, routinePutBody, routinePutShape, workingSets, writableRoutineSchema, type WritableRoutine } from './hevy/routine-body.js';
+import { exerciseState, plannedReps, ROUTINE_NOTES_KEY, routineChangeIssues, routineDrift, routinePutBody, routinePutShape, workingSets, writableRoutineSchema, type WritableRoutine } from './hevy/routine-body.js';
 import { routineWritesBlocked } from './hevy/spec-drift.js';
 import { hevyAccessToken, hevyApiFor, HevyNotConnectedError } from './hevy/tokens.js';
 import { adviceHistory } from './metrics.js';
@@ -252,8 +252,7 @@ export async function writeRoutine(api: HevyApi, { userId, routineId, fresh, bui
   }
   const verified = after === null ? null : writableRoutineSchema.safeParse(after);
   const landed = verified?.success ? verified.data : null;
-  const lostPins = landed !== null && pinnedNotes(landed) !== pinnedNotes(routine);
-  const drift = landed && [...routineDrift(body, landed), ...(lostPins ? [ROUTINE_PINNED_NOTES_KEY] : [])];
+  const drift = landed && routineDrift(body, landed);
   if (drift && !drift.length) return outcome('applied', null, landed, true);
   const moved = landed !== null && landed.updated_at !== routine.updated_at;
   // el PUT falló y la rutina sigue en su versión: no pasó nada
@@ -437,11 +436,13 @@ const pinnedShape = (value: unknown): string =>
 const routineKeys = (routine: WritableRoutine): RoutineKeys => ({
   routine: sortedKeys(routine),
   notes: ROUTINE_NOTES_KEY in routine,
-  exercises: routine.exercises.map((exercise) => ({ sets: exercise.sets.length, pinned: pinnedShape(exercise[ROUTINE_PINNED_NOTES_KEY]), keys: sortedKeys(exercise), setKeys: [...new Set(exercise.sets.flatMap(sortedKeys))].sort() })),
+  exercises: routine.exercises.map((exercise) => ({ sets: exercise.sets.length, pinned: pinnedShape(exercise.pinned_notes), keys: sortedKeys(exercise), setKeys: [...new Set(exercise.sets.flatMap(sortedKeys))].sort() })),
 });
 
 // la rutina de la prueba en vivo: notas en la rutina y en el ejercicio, un calentamiento y series en rampa con rango
-const probeBody = (templateId: string): HevyRoutinePost => {
+const PROBE_NOTE = 'nota del ejercicio';
+// se crea con notes (como un programa) y vuelve como pinned_notes: `note` dice cuál
+const probeBody = (templateId: string, note: { notes: string } | { pinned_notes: { content: string }[] }): HevyRoutinePost => {
   const set = (type: 'warmup' | 'normal', weight_kg: number, reps: number | null, rep_range: { start: number; end: number } | null) => ({ type, weight_kg, reps, rep_range });
   const range = { start: 8, end: 12 };
   return {
@@ -449,7 +450,7 @@ const probeBody = (templateId: string): HevyRoutinePost => {
       title: `${HEVY_PROBE_TITLE_MARK} prueba de jevi`,
       folder_id: null,
       notes: 'nota de la rutina: si la lees en hevy tras la prueba, se conserva',
-      exercises: [{ exercise_template_id: templateId, superset_id: null, rest_seconds: 90, notes: 'nota del ejercicio', sets: [set('warmup', 20, 10, null), set('normal', 30, null, range), set('normal', 32.5, null, range), set('normal', 35, null, range)] }],
+      exercises: [{ exercise_template_id: templateId, superset_id: null, rest_seconds: 90, ...note, sets: [set('warmup', 20, 10, null), set('normal', 30, null, range), set('normal', 32.5, null, range), set('normal', 35, null, range)] }],
     },
   };
 };
@@ -466,12 +467,11 @@ export async function createProbeRoutine(): Promise<RoutineProbe> {
     const options = await reserveRoutineCreate(1, HEVY_INTERACTIVE_WAIT_MS);
     await hevyAccessToken(userId, hevyUserId);
     const api = hevyApiFor(userId, hevyUserId, options);
-    const body = probeBody(templateId);
-    const created = writableRoutineSchema.safeParse(await api.createRoutine(body));
+    const created = writableRoutineSchema.safeParse(await api.createRoutine(probeBody(templateId, { notes: PROBE_NOTE })));
     if (!created.success) return { result: 'shape' };
     const landed = writableRoutineSchema.safeParse(await api.routine(created.data.id));
     if (!landed.success) return { result: 'shape' };
-    return { result: 'created', id: landed.data.id, before: routineKeys(landed.data), drift: routineDrift(body as HevyRoutinePut, landed.data) };
+    return { result: 'created', id: landed.data.id, before: routineKeys(landed.data), drift: routineDrift(probeBody(templateId, { pinned_notes: [{ content: PROBE_NOTE }] }) as HevyRoutinePut, landed.data) };
   } catch (err) {
     return probeFailure(err, userId);
   }
@@ -506,7 +506,7 @@ export async function probeRoutine(routineId: string, { put = false } = {}): Pro
     if (!(await api.updateRoutine(routineId, body))) return { result: 'gone' };
     const after = await api.routine(routineId);
     const landed = after === null ? null : writableRoutineSchema.safeParse(after);
-    return landed?.success ? { result: 'written', before, after: routineKeys(landed.data), drift: [...routineDrift(body, landed.data), ...(pinnedNotes(landed.data) === pinnedNotes(parsed.data) ? [] : [ROUTINE_PINNED_NOTES_KEY])] } : { result: 'written', before, after: null, drift: null };
+    return landed?.success ? { result: 'written', before, after: routineKeys(landed.data), drift: routineDrift(body, landed.data) } : { result: 'written', before, after: null, drift: null };
   } catch (err) {
     return probeFailure(err, userId);
   }

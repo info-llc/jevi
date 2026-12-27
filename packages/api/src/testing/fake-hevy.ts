@@ -13,7 +13,7 @@ const MAX_TEMPLATE_PAGE_SIZE = 100;
 const EPOCH = '1970-01-01T00:00:00Z';
 export const FAKE_SPEC_ETAG = '"spec-v1"';
 // lo que el GET de una rutina trae y su PUT no admite (spec de hevy): el PUT falso los rechaza con 400
-const ROUTINE_READ_ONLY = { routine: ['id', 'created_at', 'updated_at'], exercise: ['index', 'title', 'pinned_notes'], set: ['index'] } as const;
+const ROUTINE_READ_ONLY = { routine: ['id', 'created_at', 'updated_at'], exercise: ['index', 'title'], set: ['index'] } as const;
 const ROUTINE_UPDATE_STEP_MS = 1000;
 
 type Json = Record<string, unknown>;
@@ -67,7 +67,15 @@ export function makeWorkout(id: string, startMs: number, { updatedMs = startMs +
 
 // las notas de un ejercicio, también como fijadas: hevy les da otro id en cada escritura
 let pinned = 0;
-const pinnedOf = (notes: unknown) => (typeof notes === 'string' && notes ? [{ id: `pin-${++pinned}`, content: notes, created_at: iso(Date.now()) }] : []);
+const pinnedOf = (...contents: unknown[]) => contents.filter((content) => typeof content === 'string' && content).map((content) => ({ id: `pin-${++pinned}`, content, created_at: iso(Date.now()) }));
+type NoteInput = { content?: unknown };
+// como hevy: pinned_notes manda sobre notes (una sola), y notes vuelve como todas juntas
+const notesOf = (exercise: Json) => {
+  const list = Array.isArray(exercise.pinned_notes) ? (exercise.pinned_notes as NoteInput[]).map((note) => note.content) : [exercise.notes];
+  const pins = pinnedOf(...list);
+  return { pinned_notes: pins, notes: pins.map((pin) => pin.content).join('\n') || null };
+};
+const badNotes = (exercise: Json) => Array.isArray(exercise.pinned_notes) && (exercise.pinned_notes as Json[]).some((note) => Object.keys(note).join() !== 'content');
 
 // una rutina de hevy como la documenta su GET (sin notas de rutina): por ejercicio un calentamiento y `sets` series
 // efectivas con su peso y rango; campos que jevi no conoce (de la rutina, del ejercicio, de la serie y de su rango) para
@@ -249,7 +257,7 @@ export function installFakeHevy() {
     const routine = body?.routine;
     const exercises = routine?.exercises;
     if (!routine || !Array.isArray(exercises) || exercises.some((e) => typeof e.exercise_template_id !== 'string' || !Array.isArray(e.sets))) return c.json({ error: 'invalid body' }, 400);
-    const readOnly = hasAny(routine, ROUTINE_READ_ONLY.routine) || exercises.some((e) => hasAny(e, ROUTINE_READ_ONLY.exercise) || e.sets!.some((set) => hasAny(set, ROUTINE_READ_ONLY.set)));
+    const readOnly = hasAny(routine, ROUTINE_READ_ONLY.routine) || exercises.some((e) => hasAny(e, ROUTINE_READ_ONLY.exercise) || badNotes(e) || e.sets!.some((set) => hasAny(set, ROUTINE_READ_ONLY.set)));
     if (readOnly) return c.json({ error: 'read-only field' }, 400);
     state.routinePuts.push(body as Json);
     await state.routinePutHold;
@@ -264,7 +272,7 @@ export function installFakeHevy() {
         id: current.id,
         created_at: current.created_at,
         updated_at: iso(Math.max(Date.now(), Date.parse(current.updated_at!) + ROUTINE_UPDATE_STEP_MS)),
-        exercises: exercises.map((e, index) => ({ ...e, index, pinned_notes: pinnedOf(e.notes), title: titleOf(e.exercise_template_id as string), sets: e.sets!.map((set, i) => ({ ...set, index: i })) })),
+        exercises: exercises.map((e, index) => ({ ...e, index, ...notesOf(e), title: titleOf(e.exercise_template_id as string), sets: e.sets!.map((set, i) => ({ ...set, index: i })) })),
       } as HevyRoutine;
       state.routinePutTransform?.(user.routines[at]!);
     }
@@ -292,7 +300,7 @@ export function installFakeHevy() {
       id: `rt-new-${state.routinePosts.length}`,
       created_at: at,
       updated_at: at,
-      exercises: exercises.map((e, index) => ({ ...e, index, pinned_notes: pinnedOf(e.notes), title: [...BUILTIN_TEMPLATES, ...user.templates].find((t) => t.id === e.exercise_template_id)?.title ?? null, sets: e.sets!.map((set, i) => ({ ...set, index: i })) })),
+      exercises: exercises.map((e, index) => ({ ...e, index, ...notesOf(e), title: [...BUILTIN_TEMPLATES, ...user.templates].find((t) => t.id === e.exercise_template_id)?.title ?? null, sets: e.sets!.map((set, i) => ({ ...set, index: i })) })),
     } as HevyRoutine;
     user.routines.push(created);
     // la crea, pero la respuesta no llega

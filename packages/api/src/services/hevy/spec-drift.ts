@@ -1,6 +1,6 @@
 // aviso semanal de deriva de la spec de hevy: compara la publicada con la que generó openapi.d.ts (sha256 y etag de
 // openapi.meta.json). solo avisa en el log: regenerar es `pnpm --filter @jevi/api hevy:types` y revisar el diff. si
-// además cambiaron las claves del GET o del PUT de una rutina (lo que jevi escribe, routine-body.ts), lo dice aparte y
+// además cambiaron las claves del GET, del PUT o del POST de una rutina (lo que jevi escribe, routine-body.ts), lo dice aparte y
 // cierra la escritura de rutinas (routineWritesBlocked)
 import { createHash } from 'node:crypto';
 import { createLogger, type JobContext } from '@platform/observability';
@@ -12,7 +12,7 @@ const log = createLogger('hevy');
 const NOT_MODIFIED = 304;
 const sortedKeys = (keys: Readonly<Record<string, readonly string[]>>) => Object.fromEntries(Object.entries(keys).map(([level, list]) => [level, [...list].sort()]));
 // las claves con las que se escribió routine-body.ts, en el orden en que las devuelve routineSpecKeysOf
-const ROUTINE_KEYS = JSON.stringify({ get: sortedKeys(ROUTINE_SPEC_KEYS.get), put: sortedKeys(ROUTINE_SPEC_KEYS.put) });
+const ROUTINE_KEYS = JSON.stringify({ get: sortedKeys(ROUTINE_SPEC_KEYS.get), put: sortedKeys(ROUTINE_SPEC_KEYS.put), post: sortedKeys(ROUTINE_SPEC_KEYS.post) });
 
 // etag de la última copia que coincidió con la generada: con él, una semana sin cambios es un 304 sin cuerpo
 let matchedEtag: string | null = generated.etag;
@@ -55,6 +55,6 @@ export async function checkHevySpecDrift(job?: JobContext): Promise<SpecDrift> {
   log.warn(`la spec publicada de hevy cambió (sha256 ${sha256}, etag ${etag ?? '—'}; generada ${generated.sha256}): regenera con pnpm --filter @jevi/api hevy:types`);
   routineShapeDrifted = JSON.stringify(routineSpecKeysOf(parsed(raw))) !== ROUTINE_KEYS;
   if (!routineShapeDrifted) return 'drift';
-  log.warn('la spec de hevy cambió el GET o el PUT de una rutina: escribir rutinas queda cerrado hasta revisar ROUTINE_SPEC_KEYS (routine-body.ts) y regenerar');
+  log.warn('la spec de hevy cambió el GET, el PUT o el POST de una rutina: escribir rutinas queda cerrado hasta revisar ROUTINE_SPEC_KEYS (routine-body.ts) y regenerar');
   return 'routine_put';
 }

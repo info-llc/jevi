@@ -23,7 +23,7 @@ const routine = routineOf([
 test('los campos de solo lectura son los del GET que el PUT no admite', () => {
   assert.deepEqual(Object.fromEntries(Object.entries(ROUTINE_READ_ONLY).map(([level, keys]) => [level, [...keys].sort()])), {
     routine: ['created_at', 'id', 'updated_at'],
-    exercise: ['index', 'pinned_notes', 'title'],
+    exercise: ['index', 'title'],
     set: ['index'],
   });
 });
@@ -113,4 +113,14 @@ test('la deriva compara el re-GET sin sus campos de solo lectura con lo enviado 
   assert.deepEqual(routineDrift(sent, echo((r) => r.exercises.pop())), ['routine.exercises']);
   assert.deepEqual(routineDrift(sent, echo((r) => (r.folder = 3))), ['routine.folder']);
   assert.ok(!routineDrift(sent, echo((r) => (r.title = 'secreto'))).some((path) => path.includes('secreto')), 'nunca valores');
+});
+
+test('las notas de un ejercicio van una a una y sin su id: dos siguen siendo dos; sin pinned_notes, notes tal cual', () => {
+  const noted = (exercise: object) => writableRoutineSchema.parse({ id: 'r', updated_at: '2026-12-01T00:00:00Z', exercises: [{ exercise_template_id: 'A', sets: [], ...exercise }] });
+  const two = noted({ notes: 'uno\ndos', pinned_notes: [{ id: '1', content: 'uno', created_at: 'x' }, { id: '2', content: 'dos', created_at: 'x' }] });
+  const body = routinePutShape(two);
+  assert.deepEqual(body.routine.exercises, [{ exercise_template_id: 'A', sets: [], pinned_notes: [{ content: 'uno' }, { content: 'dos' }] }]);
+  assert.deepEqual(routineDrift(body, noted({ notes: 'uno\ndos', pinned_notes: [{ id: '8', content: 'uno' }, { id: '9', content: 'dos' }] })), [], 'hevy les da otro id en cada escritura');
+  assert.deepEqual(routineDrift(body, noted({ notes: 'uno\ndos', pinned_notes: [{ id: '8', content: 'uno\ndos' }] })), ['routine.exercises[0].pinned_notes'], 'fundidas en una: se ve');
+  assert.deepEqual(routinePutShape(noted({ notes: 'n' })).routine.exercises, [{ exercise_template_id: 'A', sets: [], notes: 'n' }]);
 });

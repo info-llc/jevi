@@ -29,7 +29,7 @@ type Json = Record<string, unknown> & { exercises: (Record<string, unknown> & { 
 const writable = (routine: unknown) => {
   const { exercises, ...rest } = structuredClone(routine) as Json;
   const drop = (o: Record<string, unknown>, keys: ReadonlySet<string>) => Object.fromEntries(Object.entries(o).filter(([key]) => !keys.has(key)));
-  return { ...drop(rest, ROUTINE_READ_ONLY.routine), exercises: exercises.map(({ sets, ...e }) => ({ ...drop(e, ROUTINE_READ_ONLY.exercise), sets: sets.map((set) => drop(set, ROUTINE_READ_ONLY.set)) })) };
+  return { ...drop(rest, ROUTINE_READ_ONLY.routine), exercises: exercises.map(({ sets, ...e }) => ({ ...drop(e, ROUTINE_READ_ONLY.exercise), pinned_notes: (e.pinned_notes as { content: string }[]).map((note) => note.content), sets: sets.map((set) => drop(set, ROUTINE_READ_ONLY.set)) })) };
 };
 
 async function applied(sub: string) {

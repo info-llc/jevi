@@ -1273,6 +1273,195 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/pinned_notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a paginated list of the notes the user pinned to exercise templates, oldest first. Notes on workout and routine exercises are returned with their workout or routine. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Page number (Must be 1 or greater) */
+                    page?: number;
+                    /** @description Number of items on the requested page (Max 100) */
+                    pageSize?: number;
+                    /**
+                     * @description Only return the pinned notes of this exercise template
+                     * @example 79D0BB3A
+                     */
+                    exercise_template_id?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A paginated list of pinned notes */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description Current page number
+                             * @example 1
+                             */
+                            page?: number;
+                            /**
+                             * @description Total number of pages
+                             * @example 1
+                             */
+                            page_count?: number;
+                            pinned_notes?: components["schemas"]["PinnedNote"][];
+                        };
+                    };
+                };
+                /** @description Invalid page or pageSize */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        /** Pin a note to an exercise template */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PostPinnedNoteRequestBody"];
+                };
+            };
+            responses: {
+                /** @description The pinned note was created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PinnedNote"];
+                    };
+                };
+                /** @description Invalid request body, or the exercise template doesn't exist on the account */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error?: string;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/pinned_notes/{noteId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update the content of a pinned note */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The id of the pinned note */
+                    noteId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PutPinnedNoteRequestBody"];
+                };
+            };
+            responses: {
+                /** @description The pinned note was updated */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PinnedNote"];
+                    };
+                };
+                /** @description Invalid request body */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error?: string;
+                        };
+                    };
+                };
+                /** @description Pinned note not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        /** Delete a pinned note */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The id of the pinned note */
+                    noteId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The pinned note was deleted */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Pinned note not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1328,10 +1517,13 @@ export interface components {
              */
             superset_id?: number | null;
             /**
-             * @description Additional notes for the exercise.
+             * @deprecated
+             * @description Saved as a single note on the exercise. Ignored when pinned_notes is sent. Use pinned_notes instead.
              * @example Felt good today. Form was on point.
              */
             notes?: string | null;
+            /** @description The notes on this exercise in this workout, in order. Replaces all of the exercise's notes; an empty array removes them. */
+            pinned_notes?: components["schemas"]["ExerciseNoteInput"][];
             sets?: components["schemas"]["PostWorkoutsRequestSet"][];
         };
         PostWorkoutsRequestBody: {
@@ -1428,10 +1620,13 @@ export interface components {
              */
             rest_seconds?: number | null;
             /**
-             * @description Additional notes for the exercise.
+             * @deprecated
+             * @description Saved as a single note on the exercise. Ignored when pinned_notes is sent. Use pinned_notes instead.
              * @example Stay slow and controlled.
              */
             notes?: string | null;
+            /** @description The notes pinned to this exercise in this routine, in order. */
+            pinned_notes?: components["schemas"]["ExerciseNoteInput"][];
             sets?: components["schemas"]["PostRoutinesRequestSet"][];
         };
         PostRoutinesRequestBody: {
@@ -1517,10 +1712,13 @@ export interface components {
              */
             rest_seconds?: number | null;
             /**
-             * @description Additional notes for the exercise.
+             * @deprecated
+             * @description Saved as a single note on the exercise. Ignored when pinned_notes is sent. Use pinned_notes instead.
              * @example Stay slow and controlled.
              */
             notes?: string | null;
+            /** @description The notes pinned to this exercise in this routine, in order. Replaces all of the exercise's notes; an empty array removes them. */
+            pinned_notes?: components["schemas"]["ExerciseNoteInput"][];
             sets?: components["schemas"]["PutRoutinesRequestSet"][];
         };
         PutRoutinesRequestBody: {
@@ -1844,6 +2042,66 @@ export interface components {
                 other_muscles?: components["schemas"]["MuscleGroup"][];
             };
         };
+        /** @description A note on an exercise in a workout or routine. Notes are recreated with new IDs whenever their workout or routine is updated. */
+        ExerciseNote: {
+            /**
+             * Format: uuid
+             * @example 7c0e5c8e-4c2f-4a59-9b0e-0f6c2a3b4d5e
+             */
+            id?: string;
+            /** @example Elbows tucked, pause on the chest. */
+            content?: string;
+            /**
+             * @description ISO 8601 timestamp of when the note was created.
+             * @example 2024-08-14T12:00:00.000Z
+             */
+            created_at?: string;
+        };
+        ExerciseNoteInput: {
+            /** @example Elbows tucked, pause on the chest. */
+            content: string;
+        };
+        /** @description A note pinned to an exercise template. Hevy shows it on that exercise in workouts, routines and the exercise details. */
+        PinnedNote: {
+            /**
+             * Format: uuid
+             * @description The pinned note ID.
+             * @example 7c0e5c8e-4c2f-4a59-9b0e-0f6c2a3b4d5e
+             */
+            id?: string;
+            /**
+             * @description The ID of the exercise template the note is pinned to.
+             * @example 79D0BB3A
+             */
+            exercise_template_id?: string;
+            /**
+             * @description The text of the note.
+             * @example Elbows tucked, pause on the chest.
+             */
+            content?: string;
+            /**
+             * @description ISO 8601 timestamp of when the note was created.
+             * @example 2024-08-14T12:00:00.000Z
+             */
+            created_at?: string;
+        };
+        PostPinnedNoteRequestBody: {
+            pinned_note: {
+                /**
+                 * @description The ID of a Hevy or custom exercise template on the account.
+                 * @example 79D0BB3A
+                 */
+                exercise_template_id: string;
+                /** @example Elbows tucked, pause on the chest. */
+                content: string;
+            };
+        };
+        PutPinnedNoteRequestBody: {
+            pinned_note: {
+                /** @example Elbows tucked, two-second pause on the chest. */
+                content: string;
+            };
+        };
         RoutineFolder: {
             /**
              * @description The routine folder ID.
@@ -1914,10 +2172,13 @@ export interface components {
                  */
                 rest_seconds?: number | null;
                 /**
-                 * @description Routine notes on the exercise
+                 * @deprecated
+                 * @description All of the exercise's pinned_notes joined into one string, oldest first. Kept for older integrations; use pinned_notes instead.
                  * @example Focus on form. Go down to 90 degrees.
                  */
                 notes?: string | null;
+                /** @description The notes pinned to this exercise in this routine, oldest first. Their IDs change every time the routine is updated. */
+                pinned_notes?: components["schemas"]["ExerciseNote"][];
                 /**
                  * @description The id of the exercise template. This can be used to fetch the exercise template.
                  * @example 05293BCA
@@ -2094,10 +2355,13 @@ export interface components {
                  */
                 title?: string;
                 /**
-                 * @description Notes on the exercise
+                 * @deprecated
+                 * @description All of the exercise's pinned_notes joined into one string, oldest first. Kept for older integrations; use pinned_notes instead.
                  * @example Paid closer attention to form today. Felt great!
                  */
                 notes?: string | null;
+                /** @description The notes on this exercise in this workout, oldest first. Their IDs change every time the workout is updated. */
+                pinned_notes?: components["schemas"]["ExerciseNote"][];
                 /**
                  * @description The id of the exercise template. This can be used to fetch the exercise template.
                  * @example 05293BCA
