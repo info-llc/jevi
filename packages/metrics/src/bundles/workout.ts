@@ -1,10 +1,10 @@
 // workout_bundle/1: un entreno con sus ejercicios (series clasificadas, mejor e1rm frente a la exposición anterior),
-// series por músculo, los récords que hizo, la doble progresión tras él y anclas de rendimiento y esfuerzo. todo
+// series por músculo, los récords que hizo, qué hacer la próxima vez y anclas de rendimiento y esfuerzo. todo
 // sale de entrenos, así que uno de hevy queda vacío en nutritionOnly; null si no existe hasta `asOf`
 import { BUNDLE_SCHEMAS, MUSCLE_GROUPS, type WorkoutBundle, type WorkoutFields } from '@jevi/contracts';
 import { METRICS_VERSION } from '../version.js';
 import { round } from '../stats.js';
-import { progressionFor } from '../training/progression.js';
+import { adviseExercise } from '../training/advice.js';
 import { isWorking } from '../training/sets.js';
 import { setsOf } from '../training/summary.js';
 import { tallyMuscles } from '../training/volume.js';
@@ -46,11 +46,10 @@ export function buildWorkoutBundle(history: History, { asOf, goal }: BuildOption
     .flat()
     .filter((pr) => pr.workoutId === workout.id)
     .map((pr) => field(`pr.${pr.templateId}.${pr.date}`, pr.hevy_derived, recordValue(pr)));
-  const progression = mine.flatMap((exposure) => {
-    const range = ctx.ranges.get(exposure.templateId);
+  const advice = mine.flatMap((exposure) => {
     const group = ctx.groups.get(exposure.templateId) ?? [];
-    const event = range ? progressionFor(group.slice(0, group.indexOf(exposure) + 1), range) : null;
-    return event ? [(({ hevy_derived, ...value }) => field(`progression.${value.templateId}`, hevy_derived, value))(event)] : [];
+    const event = adviseExercise(group.slice(0, group.indexOf(exposure) + 1), ctx.ranges.get(exposure.templateId), workout.date);
+    return event ? [(({ hevy_derived, ...value }) => field(`advice.${value.templateId}`, hevy_derived, value))(event)] : [];
   });
 
   const info = field('workout', workout.hevy_derived, {
@@ -68,6 +67,6 @@ export function buildWorkoutBundle(history: History, { asOf, goal }: BuildOption
     rated.length ? anchor('effort', scoreAtLeast(rated.filter((set) => set.rpe! >= EFFORT_RPE.min && set.rpe! <= EFFORT_RPE.max).length / rated.length, WEEK_ANCHORS.share), [info, ...exercises]) : null,
   ].filter((a) => a !== null);
 
-  const fields: WorkoutFields = { workout: info, exercises, volume, prs, progression, anchors };
+  const fields: WorkoutFields = { workout: info, exercises, volume, prs, advice, anchors };
   return seal<WorkoutBundle>({ schema: BUNDLE_SCHEMAS.workout, metricsVersion: METRICS_VERSION, asOf, fields });
 }

@@ -51,11 +51,6 @@ export type E1rmMethod = (typeof E1RM_METHODS)[number];
 export const PR_STATUSES = ['confirmed', 'held', 'rejected'] as const;
 export type PrStatus = (typeof PR_STATUSES)[number];
 
-export const PROGRESSION_ACTIONS = ['add_load', 'add_rep', 'reduce_assistance'] as const;
-export type ProgressionAction = (typeof PROGRESSION_ACTIONS)[number];
-export const PROGRESSION_HOLDS = ['below_top', 'rpe_high', 'rpe_missing', 'one_exposure', 'load_changed', 'no_working_sets'] as const;
-export type ProgressionHold = (typeof PROGRESSION_HOLDS)[number];
-
 export const TDEE_STATUSES = ['warming', 'ok', 'paused'] as const;
 export type TdeeStatus = (typeof TDEE_STATUSES)[number];
 // paused: más de 3 de 7 días sin registrar, ningún día completo o pesos insuficientes para la pendiente
@@ -219,19 +214,51 @@ export interface PersonalRecord {
   resolvedOn: string | null;
 }
 
-// doble progresión: toda serie efectiva arriba del rango a rpe ≤ 8 en 2 exposiciones con la misma carga
-export interface Progression {
+// qué hacer la próxima vez en un ejercicio (@jevi/metrics, training/advice.ts): subir de peso, más repeticiones con el
+// mismo, bajar o cambiar de rango tras un estancamiento
+export const ADVICE_ACTIONS = ['add_load', 'add_reps', 'reduce_load', 'new_range'] as const;
+export type AdviceAction = (typeof ADVICE_ACTIONS)[number];
+// ready: arriba del rango y el siguiente peso cabe; below_top: aún quedan repeticiones; step_too_big: arriba, pero el
+// siguiente peso es un salto grande; below_range: no llega al mínimo; regressed: rinde menos que hace unas semanas;
+// stalled: sin mejorar en 4 semanas
+export const ADVICE_REASONS = ['ready', 'below_top', 'step_too_big', 'below_range', 'regressed', 'stalled'] as const;
+export type AdviceReason = (typeof ADVICE_REASONS)[number];
+export const TREND_DIRECTIONS = ['up', 'flat', 'down'] as const;
+export type TrendDirection = (typeof TREND_DIRECTIONS)[number];
+
+export interface ExerciseAdvice {
   templateId: string;
   title: string;
+  type: ExerciseType;
+  action: AdviceAction;
+  reason: AdviceReason;
+  // series efectivas de la última sesión
+  sets: number;
+  // peso anotado (lastre o asistencia en los de peso corporal): el de la última sesión y el recomendado
+  fromKg: number;
+  toKg: number;
+  // repeticiones a las que apuntar con toKg
   repMin: number;
   repMax: number;
-  status: 'progress' | 'hold';
-  reason: ProgressionHold | null;
-  action: ProgressionAction | null;
-  fromKg: number | null;
-  toKg: number | null;
-  reps: number | null;
+  // con add_reps, el peso que viene después
+  nextKg: number | null;
+  // cuánto cambió lo que puede levantar en 4 semanas (%); null sin sesiones bastantes
+  trend: TrendDirection | null;
+  changePct: number | null;
+  lastDate: string;
 }
+
+// lo que se ve en las últimas 4 semanas más allá de un ejercicio (@jevi/metrics, training/insights.ts); sets, series por
+// semana de media
+export type TrainingInsight =
+  // menos ejercicios subiendo que bajando tras semanas seguidas sin una suave
+  | { kind: 'easy_week'; weeks: number; lifts: number; down: number }
+  // un músculo por debajo de lo que lo hace crecer, con el ejercicio que ya usa para él
+  | { kind: 'volume_low'; muscle: MuscleGroup; sets: number; target: number; templateId: string | null; title: string | null }
+  | { kind: 'volume_high'; muscle: MuscleGroup; sets: number; limit: number }
+  // muchas series de un músculo juntas en un solo día
+  | { kind: 'frequency'; muscle: MuscleGroup; sets: number };
+export const INSIGHT_KINDS = ['easy_week', 'volume_high', 'frequency', 'volume_low'] as const satisfies readonly TrainingInsight['kind'][];
 
 export interface TrainingWeek {
   workouts: number;
@@ -333,7 +360,8 @@ export interface WeekFields {
   volume: Field<MuscleVolume>[];
   exercises: Field<ExerciseSummary>[];
   prs: Field<PersonalRecord>[];
-  progression: Field<Progression>[];
+  advice: Field<ExerciseAdvice>[];
+  insights: Field<TrainingInsight>[];
   deload: Field<Deload> | null;
   quality: Field<DataQuality> | null;
   anchors: Field<Anchor>[];
@@ -350,7 +378,8 @@ export interface WorkoutFields {
   exercises: Field<WorkoutExercise>[];
   volume: Field<MuscleSets>[];
   prs: Field<PersonalRecord>[];
-  progression: Field<Progression>[];
+  // para la próxima vez, visto al acabar el entreno
+  advice: Field<ExerciseAdvice>[];
   anchors: Field<Anchor>[];
 }
 
@@ -384,6 +413,8 @@ export interface ExerciseListItem {
   bestE1rmKg: number | null;
   // el mejor e1rm de las últimas sesiones que lo tienen, en orden cronológico
   recentE1rmKg: number[];
+  // solo los que están en uso
+  advice: ExerciseAdvice | null;
 }
 
 export interface ExerciseListResponse {
@@ -405,8 +436,32 @@ export interface ExerciseHistory {
   type: ExerciseType;
   bestE1rmKg: number | null;
   records: PersonalRecord[];
-  progression: Progression | null;
+  // null: hace más de 4 semanas que no se hace, o sin series con peso o repeticiones
+  advice: ExerciseAdvice | null;
   sessions: ExerciseSession[];
+}
+
+// ---------- próxima sesión (solo para la web) ----------
+// la rutina en rotación que lleva más tiempo sin hacerse, con lo que hacer en cada ejercicio; sin consejo, lo que pide
+// la rutina
+export interface NextExercise {
+  templateId: string;
+  title: string;
+  sets: number;
+  weightKg: number | null;
+  repMin: number | null;
+  repMax: number | null;
+  advice: ExerciseAdvice | null;
+}
+export interface NextSession {
+  routineId: string;
+  title: string;
+  lastDate: string;
+  url: string;
+  exercises: NextExercise[];
+}
+export interface NextSessionResponse {
+  next: NextSession | null;
 }
 
 // ---------- tendencias por semana (solo para la web: ningún agente las lee) ----------

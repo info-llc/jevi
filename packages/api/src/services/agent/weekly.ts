@@ -1,7 +1,7 @@
 // la revisión semanal con el agente del titular (plan §9): una evaluación por semana iso cerrada y su run de clase
 // weekly nacen juntos (sin runner confirmado, sin consentimiento de ia o pasado el cupo, ninguno). pedirla otra vez
-// devuelve la misma sin gastar cupo; una fallida se reabre con el botón. el lunes la pide la petición fija, salvo bajo
-// HEVY_AI_APPROVAL on_demand (solo el botón). el agente la escribe con submit_evaluation (lint en código) y propone
+// devuelve la misma sin gastar cupo; una fallida se reabre con el botón, y una hecha se repite con él si lo pide (hasta
+// que se acepta algo de ella). el lunes la pide la petición fija, salvo bajo HEVY_AI_APPROVAL on_demand (solo el botón). el agente la escribe con submit_evaluation (lint en código) y propone
 // objetivos y cambios de rutina que el titular confirma (solo los de una hecha de la última semana cerrada, en la versión
 // que vio) o descarta: los objetivos por el mismo camino que a mano, con el tope de paso frente a los vigentes
 import { RUN_STATUS } from '@platform/runner-host';
@@ -46,6 +46,7 @@ import { confirmAgentRoutineChange, routineProposalView, storedRoutine } from '.
 import { exerciseState } from '../hevy/routine-body.js';
 import type { WeeklyEvaluationRow, WeeklyProposalRow } from '../../db/schema.js';
 import { AGENT_KIND, WEEKLY, type RoutineApplyError } from '../../constants.js';
+import { agentAccess } from './access.js';
 import { agentReady } from './meal-estimates.js';
 import type { AgentRun } from './host.js';
 import { pendingQuestion, runWorking } from './runs.js';
@@ -66,7 +67,10 @@ const proposalView = (row: WeeklyProposalRow): WeeklyProposalView => {
   return { ...base, before: routine && exerciseState(routine, exerciseId), writeback: writeback && routineProposalView(writeback) } as WeeklyProposalView;
 };
 
-export const weeklyEvaluationView = (row: WeeklyEvaluationRow): WeeklyEvaluationView => ({
+export function weeklyEvaluationView(row: WeeklyEvaluationRow): WeeklyEvaluationView {
+  const proposals = row.status === 'done' ? listWeeklyProposals(row.userId, row.id) : [];
+  const live = runWorking(row.userId, row.runId);
+  return {
   id: row.id,
   weekStart: row.weekStart,
   trigger: row.trigger,
@@ -75,25 +79,29 @@ export const weeklyEvaluationView = (row: WeeklyEvaluationRow): WeeklyEvaluation
   evaluation: row.status === 'done' ? row.evaluation : null,
   ai: row.status === 'done' ? { model: row.aiModel, provider: row.aiProvider } : null,
   reported: row.reportedAt !== null,
-  live: runWorking(row.userId, row.runId),
+  live,
   runId: row.runId,
   question: pendingQuestion(row.userId, row.runId),
-  proposals: row.status === 'done' ? listWeeklyProposals(row.userId, row.id).map(proposalView) : [],
-});
+  proposals: proposals.map(proposalView),
+  redoable: row.status === 'done' && !live && proposals.every((proposal) => proposal.status !== 'confirmed'),
+  missingTraining: row.status === 'done' && !row.hevyDerived && agentAccess(row.userId).hevy,
+  };
+}
 
 /** la semana iso que acabó antes de hoy en la zona del titular */
 export const lastClosedWeek = (now: number, timezone: string): string => addDays(weekStartOf(localDate(now, timezone)), -DAYS_PER_WEEK);
 
 /** la revisión de una semana cerrada: la que ya hay (sin cupo) o una nueva con su run */
-export function requestWeeklyEvaluation(userId: number, weekStart: string, trigger: WeeklyTrigger, now: number): WeeklyEvaluationView | { error: AgentError } {
+export function requestWeeklyEvaluation(userId: number, weekStart: string, trigger: WeeklyTrigger, now: number, redo = false): WeeklyEvaluationView | { error: AgentError } {
   const ready = agentReady(userId);
   if ('error' in ready) return ready;
   // la ruta ya lo exige; la petición del lunes, aquí
   if (!consentInForce(userId, HEALTH_DATA_CONSENT)) return { error: AGENT_ERRORS.closed };
   if (addDays(weekStart, WEEK_LAST_DAY) >= localDate(now, timezoneOf(userId))) return { error: AGENT_ERRORS.weekOpen };
   const existing = getWeeklyEvaluationByWeek(userId, weekStart);
-  // una fallida solo la reabre el botón: el lunes no reintenta en cada tick
-  if (existing && (existing.status !== 'failed' || trigger === 'scheduled')) return weeklyEvaluationView(existing);
+  // una fallida solo la reabre el botón (el lunes no reintenta en cada tick); una hecha, solo si pide repetirla y aún puede
+  const reopens = trigger === 'button' && (existing?.status === 'failed' || (redo && existing !== null && weeklyEvaluationView(existing).redoable));
+  if (existing && !reopens) return weeklyEvaluationView(existing);
   if (countAuditSince(userId, 'ai.weekly', new Date(now - WEEKLY.quotaWindowMs)) >= WEEKLY.dailyQuota) return { error: AGENT_ERRORS.quota };
   // en el mismo tramo síncrono que la comprobación: dos peticiones a la vez no pasan las dos el cupo
   recordAudit(userId, 'ai.weekly');

@@ -148,6 +148,10 @@ export interface WeeklyEvaluationView {
   runId: number | null;
   question: AgentQuestionView | null;
   proposals: WeeklyProposalView[];
+  // una hecha se puede repetir (la sustituye) mientras no se haya aceptado nada de ella
+  redoable: boolean;
+  // se hizo sin los entrenos y ahora sí llegarían
+  missingTraining: boolean;
 }
 
 export interface WeeklyStatusResponse {
@@ -162,6 +166,8 @@ export interface WeeklyStatusResponse {
 
 export interface WeeklyRequest {
   weekStart: string;
+  // repetir la que ya hay
+  redo?: boolean;
 }
 
 export interface WeeklyStandingRequest {

@@ -30,7 +30,7 @@ test('la historia de un ejercicio dice lo mismo que el bundle de su entreno', ()
   const same = bundle.fields.exercises.find((f) => f.value.templateId === templateId)!.value;
   assert.deepEqual(latest.sets, same.sets);
   assert.equal(latest.bestE1rmKg, same.bestE1rmKg);
-  assert.deepEqual(detail.progression, bundle.fields.progression.find((f) => f.value.templateId === templateId)?.value ?? null);
+  assert.deepEqual(detail.advice, bundle.fields.advice.find((f) => f.value.templateId === templateId)?.value ?? null);
 });
 
 test('nada posterior al corte, y null si nunca se hizo', () => {

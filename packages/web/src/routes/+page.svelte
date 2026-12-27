@@ -1,5 +1,5 @@
 <script lang="ts">
-  // hoy: lo que queda de energía y macros, la semana de entreno, lo que toca subir, el peso y las comidas guardadas más
+  // hoy: lo que queda de energía y macros, la semana de entreno, la próxima sesión, el peso y las comidas guardadas más
   // usadas a un toque; sin consentimiento de salud, el que lo pide
   import { invalidate } from '$app/navigation';
   import { addDays, localDate } from '@jevi/contracts';
@@ -7,10 +7,11 @@
   import { m } from '$lib/paraglide/messages';
   import { DAY_DEPENDENCY } from '$lib/paths';
   import { browserTimeZone } from '$lib/nutrition';
-  import { fuelTargets, readyToProgress, trainedWeek } from '$lib/today';
+  import { fuelTargets, readyToRaise, trainedWeek } from '$lib/today';
   import FuelCard from '$lib/components/today/FuelCard.svelte';
   import NextLoads from '$lib/components/today/NextLoads.svelte';
   import TrainingCard from '$lib/components/today/TrainingCard.svelte';
+  import NextSession from '$lib/components/training/NextSession.svelte';
   import SavedMeals from '$lib/components/food/SavedMeals.svelte';
   import WeightCard from '$lib/components/WeightCard.svelte';
   import HealthConsent from '$lib/components/HealthConsent.svelte';
@@ -49,7 +50,7 @@
       <TrainingCard {days} training={fields?.training?.value ?? null} last={data.workouts?.[0] ?? null} />
     </div>
     <div class="column">
-      {#if days}<NextLoads ready={readyToProgress(fields?.progression.map((f) => f.value) ?? [])} />{/if}
+      {#if data.next}<NextSession next={data.next} />{:else if days}<NextLoads ready={readyToRaise(fields?.advice.map((f) => f.value) ?? [])} />{/if}
       <WeightCard entries={data.weights} trend={fields?.weight?.value ?? null} slope={fields?.weightSlope?.value ?? null} readonly={data.readonly} />
       {#if data.savedMeals.length && !data.readonly}
         <section class="card">

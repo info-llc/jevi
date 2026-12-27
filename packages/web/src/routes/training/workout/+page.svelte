@@ -1,6 +1,6 @@
 <script lang="ts">
   // /training/workout?id=: un entreno con sus ejercicios (cada serie, su mejor 1rm estimado frente a la vez anterior y
-  // el récord que hizo), las series por músculo y su evaluación con ia. mientras el ordenador del titular la escribe
+  // el récord que hizo, y lo que toca la próxima vez), las series por músculo y su evaluación con ia. mientras el ordenador del titular la escribe
   // sin esperarle, su estado se sondea cada vez más despacio: el feed del run, que avisa al cerrarse, es lo rápido
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import Trophy from '@lucide/svelte/icons/trophy';
@@ -9,7 +9,9 @@
   import { api } from '$lib/api';
   import { AGENT_POLL_MS, backoff, poll } from '$lib/agent';
   import { MUSCLE_LABELS, PR_LABELS, signed } from '$lib/metrics';
-  import { decimal } from '$lib/nutrition';
+  import { addDays } from '@jevi/contracts';
+  import { nextLine } from '$lib/advice';
+  import { decimal, today } from '$lib/nutrition';
   import { exerciseHref, WORKOUTS_PATH } from '$lib/paths';
   import WorkoutReview from '$lib/components/metrics/WorkoutReview.svelte';
   import WorkoutReviews from '$lib/components/metrics/WorkoutReviews.svelte';
@@ -19,12 +21,15 @@
   let { data }: PageProps = $props();
 
   const SEPARATOR = ' · ';
+  const ADVICE_SHOWN_DAYS = 28;
   const START = new Intl.DateTimeFormat(getLocale(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
   const info = $derived(data.fields.workout?.value ?? null);
   const exercises = $derived(data.fields.exercises.map((f) => f.value));
   const volume = $derived(data.fields.volume.map((f) => f.value).sort((a, b) => b.sets - a.sets));
   const records = $derived(new Map(data.fields.prs.map((f) => f.value).filter((pr) => pr.status !== 'rejected').map((pr) => [pr.templateId, pr])));
+  // en uno antiguo, lo que tocaba después ya no dice nada
+  const advice = $derived(new Map(info && info.date >= addDays(today(), -ADVICE_SHOWN_DAYS) ? data.fields.advice.map((f) => [f.value.templateId, f.value]) : []));
   const stats = $derived([
     { label: m.training_tab_exercises(), value: info?.exercises ?? 0 },
     { label: m.training_stat_sets(), value: info?.workingSets ?? 0 },
@@ -87,6 +92,9 @@
           </p>
         {/if}
         {#if exercise.sets.length}<SetTable sets={exercise.sets} type={exercise.type} />{:else}<p class="muted">{m.workout_no_sets()}</p>{/if}
+        {#if advice.has(exercise.templateId)}
+          <p class="after"><span class="muted small">{m.advice_next_time()}</span><strong>{nextLine(advice.get(exercise.templateId)!)}</strong></p>
+        {/if}
       </section>
     {/each}
   </div>
@@ -123,6 +131,14 @@
   }
   .exercise {
     gap: var(--sp-2);
+  }
+  .after {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--sp-3);
+    padding-top: var(--sp-3);
+    border-top: 1px solid var(--rule);
   }
   h2 a {
     color: inherit;

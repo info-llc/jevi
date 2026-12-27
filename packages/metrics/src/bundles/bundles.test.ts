@@ -110,7 +110,7 @@ test('hevy_derived se propaga: entrenos y plantillas de hevy marcan todo el entr
   const manual = syntheticHistory({ seed: 7, start: START, weeks: WEEKS, hevyWeights: 'none' });
   const week = buildWeekBundle(manual, OPTIONS, LAST_WEEK).fields;
   [week.intake, week.weight, week.weightSlope, week.tdee, week.targets, week.nextTargets].forEach((f) => assert.equal(f?.hevy_derived, false, f?.id));
-  [week.training, week.deload, week.quality, ...week.volume, ...week.exercises, ...week.prs, ...week.progression].forEach((f) => assert.equal(f?.hevy_derived, true, f?.id));
+  [week.training, week.deload, week.quality, ...week.volume, ...week.exercises, ...week.prs, ...week.advice, ...week.insights].forEach((f) => assert.equal(f?.hevy_derived, true, f?.id));
   assert.deepEqual(
     week.anchors.map((a) => [a.value.dimension, a.hevy_derived]),
     [

@@ -28,7 +28,7 @@ import type { AppEnv } from '../app-env.js';
 
 // el lunes de una semana iso
 const weekSchema = z.string().refine((date) => isLocalDate(date) && weekStartOf(date) === date);
-const requestSchema = z.object({ weekStart: weekSchema }).strict();
+const requestSchema = z.object({ weekStart: weekSchema, redo: z.boolean().optional() }).strict();
 const standingSchema = z.object({ enabled: z.boolean() }).strict();
 // la versión de la propuesta que vio el titular
 const decisionSchema = z.object({ updatedAt: z.number().int().nonnegative() }).strict();
@@ -68,7 +68,7 @@ weekly.put('/standing', async (c) => {
 weekly.post('/', async (c) => {
   const body = requestSchema.safeParse(await c.req.json().catch(() => null));
   if (!body.success) return invalid(c);
-  const result = requestWeeklyEvaluation(c.get('user').id, body.data.weekStart, 'button', Date.now());
+  const result = requestWeeklyEvaluation(c.get('user').id, body.data.weekStart, 'button', Date.now(), body.data.redo);
   return 'error' in result ? c.json({ error: result.error }, AGENT_ERROR_STATUS[result.error]) : c.json<WeeklyEvaluationView>(result, HTTP_STATUS.accepted);
 });
 

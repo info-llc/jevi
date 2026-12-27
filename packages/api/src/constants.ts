@@ -16,7 +16,7 @@ import {
   type Goal,
 } from '@jevi/contracts';
 
-export const VERSION = '26w52i';
+export const VERSION = '26w52j';
 export const APP_NAME = 'jevi';
 
 // cookies __Host-: solo https, path / y sin domain, así ningún subdominio hermano de *.mier.info las planta
@@ -135,9 +135,8 @@ export const HEVY_PROBE_TITLE_MARK = '[jevi-probe]';
 // por 5 min) y uno del tope del titular; ninguno espera (sin hueco, 429 y la propuesta sigue). cada aplicación son un GET,
 // el PUT y el GET que lo verifica, del presupuesto general
 export const HEVY_ROUTINE_PUT_BUDGET = { global: { requests: 18, windowMs: 5 * 60_000 }, perUser: { max: 6, windowMs: 5 * 60_000 } } as const;
-// propuestas de código: la doble progresión sobre los entrenos de los últimos 120 días, solo con la última sesión del
-// ejercicio en los últimos 28; las decididas se enseñan 14 días
-export const ROUTINE_PROPOSALS = { historyDays: 120, recentDays: 28, shownMs: 14 * 24 * 60 * 60_000 } as const;
+// las propuestas de código ya decididas se enseñan 14 días
+export const ROUTINE_PROPOSALS = { shownMs: 14 * 24 * 60 * 60_000 } as const;
 
 // webhook de la app oauth: hmac-sha256 del cuerpo crudo con el client secret; 200 en < 5 s o reintenta (1, 5 y 15
 // min), así que el mismo workoutId puede llegar varias veces
@@ -504,11 +503,11 @@ export const MEAL_ESTIMATE_QUOTA_WINDOW_MS = 24 * 60 * 60_000;
 export const MEAL_ESTIMATE_STALE_MS = 7 * 24 * 60 * 60_000;
 export const PING_LIMIT = { max: 5, windowMs: 60 * 60_000 } as const;
 
-// la revisión semanal (plan §9): una por titular en 24 h (botón o lunes, contadas en el audit), el lunes desde las
+// la revisión semanal (plan §9): tres por titular en 24 h (el lunes, el botón y repetir una; contadas en el audit), el lunes desde las
 // 06:00 de su zona (el tick lo mira cada 30 min), las evaluaciones previas que ve el agente, sus intentos de
 // submit_evaluation y los cambios de rutina por evaluación
 export const WEEKLY = {
-  dailyQuota: 1,
+  dailyQuota: 3,
   quotaWindowMs: 24 * 60 * 60_000,
   tickMs: 30 * 60_000,
   mondayHour: 6,

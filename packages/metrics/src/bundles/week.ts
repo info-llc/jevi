@@ -1,6 +1,6 @@
 // week_bundle/1: la semana iso de `weekStart` vista al acabar (o hoy, si está en curso): ingesta, peso y su pendiente,
 // tdee, objetivos en vigor y los que fija, entreno (adherencia, volumen por músculo con sus zonas, ejercicios con
-// tendencia de e1rm, récords y doble progresión), descarga, calidad de datos y anclas. ids estables: el evaluador
+// tendencia de e1rm, récords, qué hacer la próxima vez en cada uno y qué cambiar del plan), descarga, calidad de datos y anclas. ids estables: el evaluador
 // los cita como evidencia
 import {
   addDays,
@@ -21,7 +21,8 @@ import { tdeeAt } from '../body/tdee.js';
 import { pctOf, perWeek, trendAt, weightSlope } from '../body/weight.js';
 import { METRICS_VERSION } from '../version.js';
 import { mean, round, theilSen } from '../stats.js';
-import { progressionFor } from '../training/progression.js';
+import { exerciseAdvice } from '../training/advice.js';
+import { trainingInsights } from '../training/insights.js';
 import { dataQuality, deload, setsOf, trainingWeek, BASELINE_WEEKS } from '../training/summary.js';
 import { RP_LANDMARKS, tallyMuscles, volumeZone } from '../training/volume.js';
 import type { BuildOptions, History } from '../types.js';
@@ -172,16 +173,9 @@ export function buildWeekBundle(history: History, { asOf, goal }: BuildOptions, 
     .flat()
     .filter((pr) => inRange(pr.date, weekStart, cutoff) || (pr.resolvedOn !== null && inRange(pr.resolvedOn, weekStart, cutoff)) || pr.status === 'held')
     .map((pr) => field(`pr.${pr.templateId}.${pr.date}`, pr.hevy_derived, recordValue(pr)));
-  const trendWindowStart = addDays(weekStart, -(TREND_WEEKS - 1) * DAYS_PER_WEEK);
-  const progression = [...ctx.groups]
-    .flatMap(([id, group]) => {
-      const range = ctx.ranges.get(id);
-      const recent = group.at(-1);
-      const event = range && recent && recent.date >= trendWindowStart ? progressionFor(group, range) : null;
-      return event ? [event] : [];
-    })
-    .map(({ hevy_derived, ...value }) => field(`progression.${value.templateId}`, hevy_derived, value))
-    .sort((a, b) => (a.id < b.id ? -1 : 1));
+  const events = exerciseAdvice(history, cutoff, ctx.groups);
+  const advice = events.map(({ hevy_derived, ...value }) => field(`advice.${value.templateId}`, hevy_derived, value));
+  const insights = trainingInsights(ctx.exposures, events, cutoff).map(({ hevy_derived, ...value }) => field(['insight', value.kind, ...('muscle' in value ? [value.muscle] : [])].join('.'), hevy_derived, value));
   const load = deload(setsOf(weekExposures), previousWeeks.map((w) => setsOf(w.exposures)));
   const deloadField = anyTraining
     ? field('deload', trainingHevy, { ...load, sets: round(load.sets, DIGITS.sets), baselineSets: roundOrNull(load.baselineSets, DIGITS.sets), ratio: roundOrNull(load.ratio, DIGITS.ratio) })
@@ -207,6 +201,6 @@ export function buildWeekBundle(history: History, { asOf, goal }: BuildOptions, 
       : null,
   ].filter((a) => a !== null);
 
-  const fields: WeekFields = { intake, weight, weightSlope: weightSlopeField, tdee, targets, nextTargets, training, volume, exercises, prs, progression, deload: deloadField, quality, anchors };
+  const fields: WeekFields = { intake, weight, weightSlope: weightSlopeField, tdee, targets, nextTargets, training, volume, exercises, prs, advice, insights, deload: deloadField, quality, anchors };
   return seal<WeekBundle>({ schema: BUNDLE_SCHEMAS.week, metricsVersion: METRICS_VERSION, asOf: cutoff, weekStart, weekEnd, fields });
 }

@@ -63,6 +63,7 @@ type RoutineExercise = z.infer<typeof exerciseSchema>;
 
 // una serie cuenta si su tipo es uno de los efectivos: un tipo desconocido no se toca
 const isWorkingSet = (set: RoutineSet): boolean => WORKING_SET_TYPES.has(set.type ?? '');
+export const workingSets = (sets: readonly RoutineSet[]): RoutineSet[] => sets.filter(isWorkingSet);
 const occurrences = (routine: WritableRoutine, exerciseId: string): RoutineExercise[] => routine.exercises.filter((e) => e.exercise_template_id === exerciseId);
 const numbers = (values: readonly (number | null | undefined)[]): number[] => values.filter((value): value is number => typeof value === 'number');
 
@@ -81,6 +82,12 @@ export function exerciseState(routine: WritableRoutine, exerciseId: string): Rou
     repMax: ends.length ? Math.max(...ends) : null,
     restSeconds: found[0]!.rest_seconds ?? null,
   };
+}
+
+/** las repeticiones fijas de sus series efectivas (sin rango) */
+export function plannedReps(sets: readonly RoutineSet[]): { min: number | null; max: number | null } {
+  const reps = numbers(workingSets(sets).map((set) => set.reps));
+  return reps.length ? { min: Math.min(...reps), max: Math.max(...reps) } : { min: null, max: null };
 }
 
 const omit = (item: Record<string, unknown>, level: RoutineLevel): Record<string, unknown> => Object.fromEntries(Object.entries(item).filter(([key]) => !ROUTINE_READ_ONLY[level].has(key)));

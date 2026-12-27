@@ -249,7 +249,7 @@ Rules:
 
 **Routine write-back (MUST):**
 - **Proposal sources:**
-  - **Code, for every user.** Double progression: when every working set hits the top of its rep range at RPE ≤ 8 for 2 exposures, propose +2.5 kg, or +1 rep where load can't change.
+  - **Code, for every user** (changed 2026-12-27; it was double progression at RPE ≤ 8, which needs a rep range in the routine). `training/advice.ts` reads load, reps and RPE: add load when the last sessions reach the top of the range (the routine's, or the usual one) and the next weight still fits it; otherwise more reps, less load after a drop, or another range after 4 weeks without progress.
   - **Agents**, where the AI gate allows (§9).
 - **Apply:** GET the routine, and mark the proposal `superseded` if `updated_at` moved. Otherwise PUT the full body with unknown fields kept verbatim, re-GET to verify, and store the response. Only weights, rep ranges and rest change, and jevi never POSTs a routine.
   - **GET → PUT mapping** (`services/hevy/routine-body.ts`, from Hevy's OpenAPI): the PUT body is `{ routine }` built from the GET minus the keys the PUT doesn't accept (routine `id`, `created_at`, `updated_at`; exercise `index`, `title`; set `index`), exercises and sets in `index` order. Everything else travels as read (`folder_id`, `superset_id`, `notes`, `rep_range` extras, unknown fields). The key lists are type-checked against `openapi.d.ts`. The weekly spec-drift job flags `routine_put` if they move and blocks writes until a check matches again.
@@ -332,7 +332,7 @@ Rules:
 
 **Evaluator lint** rejects unknown evidence ids, numbers more than 1% off the bundle, scores more than ±1 from their anchor without a `delta_reason`, and more than 3 recommendations or one without a success metric (3 attempts). `onResult` requeues once if the artifact is missing, then fails visibly.
 
-**Scheduling.** `choose` orders meal > ping > workout > weekly, with daily quotas of 30 meals, 1 workout and 1 weekly per user. jevi never reads, schedules on or displays claude.ai plan `limits`; the runner's local runsPerDay ceiling throttles.
+**Scheduling.** `choose` orders meal > ping > workout > weekly, with daily quotas of 30 meals, 1 workout and 3 weekly (Monday, button, redo) per user. jevi never reads, schedules on or displays claude.ai plan `limits`; the runner's local runsPerDay ceiling throttles.
 
 **Prompts and output.** Versioned, self-contained prompts (user settings load) in English, with output in `users.locale`. Prose renders as plain text, and every AI card shows "AI-generated · <model> via your runner (<provider>)" plus a report control.
 
@@ -600,7 +600,7 @@ Deliverables:
   - Clean-machine pairing on macOS and Linux verified by Mon Jan 4
   - 8 focused days in 2 sessions
 - **J6a Routine write-back (MUST)**
-  - Code-made double-progression proposals for every user; agent proposals where the AI gate allows
+  - Code-made proposals (load, reps and RPE advice) for every user; agent proposals where the AI gate allows
   - Confirm, then GET + updated_at check (superseded), full PUT preserving unknown fields, re-GET verify, response stored; no routine POSTs; routine PUT budget
   - Proposals tagged hevy_derived and covered by the disconnect purge
   - 2 focused days

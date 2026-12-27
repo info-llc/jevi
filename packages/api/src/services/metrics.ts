@@ -61,6 +61,8 @@ export const METRICS_HISTORY_DAYS = 728;
 const HISTORY_START = '1970-01-01';
 const HEVY_WEIGHT: WeightSource = 'hevy';
 const DEFAULT_EXERCISE: ExerciseType = 'weight_reps';
+// hevy da este tipo a sus plantillas con lastre (dominadas, fondos) y no lo documenta
+const TYPE_ALIASES: Readonly<Record<string, ExerciseType>> = { bodyweight_weighted: 'bodyweight_reps' };
 const DEFAULT_SET: SetType = 'normal';
 const MS_PER_MINUTE = 60_000;
 // la zona del titular puede ir hasta un día por detrás del utc del inicio
@@ -146,7 +148,7 @@ export function loadHistory(userId: number, timezone: string, from: string, to: 
     (row): TemplateInput => ({
       id: row.id,
       title: titleOf(row.title),
-      type: oneOf(EXERCISE_TYPES, row.type, DEFAULT_EXERCISE),
+      type: TYPE_ALIASES[row.type ?? ''] ?? oneOf(EXERCISE_TYPES, row.type, DEFAULT_EXERCISE),
       primary: row.primary ?? '',
       secondary: row.secondary ?? [],
       hevy_derived: row.hevyDerived,

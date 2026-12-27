@@ -64,7 +64,8 @@ test('redondeado o a un 1 % vale; un 2 % fuera, no', () => {
   assert.deepEqual(quote(kg.toFixed(0)), [], 'redondeado a entero');
   assert.deepEqual(quote((kg * 1.009).toFixed(2)), [], 'a menos de un 1 %');
   assert.deepEqual(quote(String(kg).replace('.', ',')), [], 'con coma decimal');
-  assert.deepEqual(quote((kg * 1.02).toFixed(1)), [{ path: 'summary', code: 'number', nth: 1 }]);
+  // sobre el mayor del bundle: por encima no hay otro número con el que coincida
+  assert.deepEqual(quote((Math.max(...citableOf(sent).numbers) * 1.02).toFixed(0)), [{ path: 'summary', code: 'number', nth: 1 }]);
 });
 
 test('los ids y las fechas del bundle no son números citados', () => {
@@ -95,7 +96,7 @@ test('como mucho 3 recomendaciones, cada una con su métrica de éxito', () => {
 });
 
 test('contra lo enviado, no contra el bundle entero: sin esos campos, sus ids y sus números ya no valen', () => {
-  const empty: WeeklySent = { ...sent, bundle: { ...bundle, fields: { ...bundle.fields, intake: null, weight: null, weightSlope: null, tdee: null, targets: null, nextTargets: null, prs: [], exercises: [], volume: [], progression: [] } } };
+  const empty: WeeklySent = { ...sent, bundle: { ...bundle, fields: { ...bundle.fields, intake: null, weight: null, weightSlope: null, tdee: null, targets: null, nextTargets: null, prs: [], exercises: [], volume: [], advice: [], insights: [] } } };
   const result = lintEvaluation(valid(), empty, WEEKLY_EVAL_SCHEMA);
   assert.ok('issues' in result && result.issues.some((issue) => issue.code === 'unknown_id') && result.issues.some((issue) => issue.code === 'number'));
 });

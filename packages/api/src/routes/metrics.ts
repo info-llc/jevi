@@ -1,7 +1,7 @@
 // métricas (/api/metrics): los bundles del motor sobre lo guardado del titular, calculados en cada petición (nada se
 // guarda: los mismos datos dan el mismo bundle y el mismo hash), el perfil corporal del prior del tdee, el objetivo
 // (guardado; goal y rate en la query lo sustituyen en esa petición) y los objetivos propios. todo bajo el
-// consentimiento de salud, y las tendencias por semana y los ejercicios con su historia (solo para la web); fechas, ids y objetivo van en la query o el cuerpo, que no llegan a los spans
+// consentimiento de salud, y las tendencias por semana, los ejercicios con su historia y la próxima sesión (solo para la web); fechas, ids y objetivo van en la query o el cuerpo, que no llegan a los spans
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import {
@@ -22,6 +22,7 @@ import {
   type ExerciseListResponse,
   type Goal,
   type GoalResponse,
+  type NextSessionResponse,
   type TargetsErrorResponse,
   type TrendsResponse,
   type WeekBundle,
@@ -31,6 +32,7 @@ import { buildDayBundle } from '@jevi/metrics';
 import { getBodyProfile, updateBodyProfile } from '../queries/users.js';
 import { getUserGoal, saveUserGoal, saveUserTargets } from '../queries/weekly.js';
 import { exercise, exercises, goalOf, goalView, loadHistory, METRICS_HISTORY_DAYS, setUserTargets, trends, weekBundle, workoutBundle } from '../services/metrics.js';
+import { nextSession } from '../services/routines.js';
 import { localDateSchema } from './nutrition-schemas.js';
 import { API_ERRORS, HEVY_ID_MAX_CHARS, HTTP_STATUS } from '../constants.js';
 import { requireHealthConsent } from './guards.js';
@@ -131,6 +133,8 @@ metrics.get('/exercise', (c) => {
   const history = exercise(c.get('user').id, timezone, query.data.id, localDate(Date.now(), timezone));
   return history ? c.json<ExerciseHistory>(history) : c.json({ error: API_ERRORS.notFound }, HTTP_STATUS.notFound);
 });
+
+metrics.get('/next', (c) => c.json<NextSessionResponse>({ next: nextSession(c.get('user').id, timezoneOf(c), Date.now()) }));
 
 metrics.get('/profile', (c) => c.json<BodyProfile>(getBodyProfile(c.get('user').id) ?? EMPTY_BODY_PROFILE));
 

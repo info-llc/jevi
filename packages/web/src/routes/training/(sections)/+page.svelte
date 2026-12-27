@@ -1,17 +1,19 @@
 <script lang="ts">
-  // /training: la semana de un vistazo (días, cifras, descarga), sus entrenos, lo que toca subir, los cambios de rutina
-  // que propone la doble progresión (se aplican en hevy a petición), los récords y las series por músculo. las métricas
+  // /training: la semana de un vistazo (días, cifras, descarga), sus entrenos, la próxima sesión, qué cambiar del plan, los
+  // cambios de rutina (se aplican en hevy a petición), los récords y las series por músculo. las métricas
   // salen de código sobre los entrenos de hevy; las series se registran en hevy
   import { invalidate } from '$app/navigation';
   import { addDays } from '@jevi/contracts';
   import { m } from '$lib/paraglide/messages';
   import { currentWeek, METRICS_DEPENDENCY, percent } from '$lib/metrics';
   import { dateOfStart, today } from '$lib/nutrition';
-  import { readyToProgress, trainedWeek } from '$lib/today';
+  import { readyToRaise, trainedWeek } from '$lib/today';
   import HealthConsent from '$lib/components/HealthConsent.svelte';
   import RoutineProposal from '$lib/components/metrics/RoutineProposal.svelte';
   import WeekNav from '$lib/components/metrics/WeekNav.svelte';
   import NextLoads from '$lib/components/today/NextLoads.svelte';
+  import Insights from '$lib/components/training/Insights.svelte';
+  import NextSession from '$lib/components/training/NextSession.svelte';
   import RecordList from '$lib/components/training/RecordList.svelte';
   import VolumeBars from '$lib/components/training/VolumeBars.svelte';
   import WeekSummary from '$lib/components/training/WeekSummary.svelte';
@@ -30,7 +32,8 @@
     ),
   );
   const current = $derived(data.week === currentWeek());
-  const progression = $derived(fields?.progression.map((f) => f.value) ?? []);
+  const advice = $derived(fields?.advice.map((f) => f.value) ?? []);
+  const insights = $derived(fields?.insights.map((f) => f.value) ?? []);
   const records = $derived(fields?.prs.map((f) => f.value).filter((pr) => pr.status !== 'rejected') ?? []);
   const volume = $derived(fields?.volume.map((f) => f.value) ?? []);
   const deload = $derived(fields?.deload?.value ?? null);
@@ -64,7 +67,8 @@
       {/if}
     </div>
     <div class="column">
-      {#if current && progression.length}<NextLoads ready={readyToProgress(progression)} holds={progression.filter((p) => p.status === 'hold')} />{/if}
+      {#if data.next}<NextSession next={data.next} />{:else if current && advice.length}<NextLoads ready={readyToRaise(advice)} />{/if}
+      {#if current && insights.length}<Insights {insights} />{/if}
       {#if current && data.proposals.length}
         <section class="card">
           <h2>{m.routine_proposals_title()}</h2>

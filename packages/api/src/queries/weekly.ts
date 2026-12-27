@@ -1,7 +1,7 @@
 // la revisión semanal por titular: su objetivo con los objetivos propios, la petición fija de los lunes, cada
 // evaluación con lo que se le envió al agente y lo que devolvió, y sus propuestas. las transiciones son condicionales
 // (desde un estado abierto): un envío tardío no reabre una evaluación fallida ni una propuesta ya decidida
-import { and, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lt, notExists, sql } from 'drizzle-orm';
 import {
   DEFAULT_GOAL,
   type AgentOptInKind,
@@ -95,9 +95,11 @@ export const createWeeklyEvaluation = (userId: number, weekStart: string, trigge
   return getDb().insert(weeklyEvaluation).values({ userId, weekStart, trigger, createdAt: now, updatedAt: now }).onConflictDoNothing().returning().get() ?? null;
 };
 
-// una fallida vuelve a evaluating desde cero (sin lo enviado, la evaluación ni sus propuestas); null si no estaba fallida
+// una fallida o una hecha vuelve a evaluating desde cero (sin lo enviado, la evaluación ni sus propuestas); null si
+// seguía evaluando o el titular ya aceptó una propuesta suya
 export const reopenWeeklyEvaluation = (userId: number, id: number, trigger: WeeklyTrigger): WeeklyEvaluationRow | null =>
   getDb().transaction((tx) => {
+    const confirmed = tx.select({ id: weeklyProposal.id }).from(weeklyProposal).where(and(eq(weeklyProposal.userId, userId), eq(weeklyProposal.evaluationId, id), eq(weeklyProposal.status, 'confirmed')));
     const row =
       tx
         .update(weeklyEvaluation)
@@ -116,7 +118,7 @@ export const reopenWeeklyEvaluation = (userId: number, id: number, trigger: Week
           hevyDerived: false,
           updatedAt: new Date(),
         })
-        .where(and(eq(weeklyEvaluation.userId, userId), eq(weeklyEvaluation.id, id), eq(weeklyEvaluation.status, 'failed')))
+        .where(and(eq(weeklyEvaluation.userId, userId), eq(weeklyEvaluation.id, id), inArray(weeklyEvaluation.status, ['failed', 'done']), notExists(confirmed)))
         .returning()
         .get() ?? null;
     if (row)
