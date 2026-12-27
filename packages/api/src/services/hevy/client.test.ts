@@ -39,6 +39,19 @@ test('el presupuesto deja 800 peticiones seguidas y la 801 espera a que la prime
   assert.deepEqual(waits, [WINDOW - 1_000]);
 });
 
+test('varios huecos a la vez: o caben todos o no se gasta ninguno', async () => {
+  const { clock, waits } = manualClock();
+  const budget = createRequestBudget({ requests: 4, windowMs: WINDOW }, clock);
+  await budget.take(0, 2);
+  await assert.rejects(budget.take(0, 3), BudgetBusyError);
+  await assert.rejects(budget.take(undefined, 5), BudgetBusyError, 'más de los que hay en una ventana');
+  await budget.take(0, 2);
+  assert.deepEqual(waits, [], 'el rechazo no gastó los que quedaban');
+  clock.t = 1_000;
+  await budget.take(undefined, 3);
+  assert.deepEqual(waits, [WINDOW - 1_000], 'espera al último');
+});
+
 test('ninguna ventana de 5 minutos ve más de 800, aunque lleguen en ráfagas escalonadas', async () => {
   const clock = { t: 0 };
   const reserved: number[] = [];

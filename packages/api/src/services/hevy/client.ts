@@ -92,8 +92,8 @@ const ROUTINE_CREATE_CALLS = 2;
 const FOLDER_CALLS = 1;
 
 async function reserve(writes: number, calls: number, maxWaitMs: number): Promise<HevyCallOptions> {
-  await Promise.all(Array.from({ length: writes }, () => hevyRoutinePutBudget.take(0)));
-  await Promise.all(Array.from({ length: calls }, () => hevyBudget.take(maxWaitMs)));
+  await hevyRoutinePutBudget.take(0, writes);
+  await hevyBudget.take(maxWaitMs, calls);
   let reserved = calls;
   const budget: RequestBudget = { take: (wait) => (reserved-- > 0 ? Promise.resolve() : hevyBudget.take(wait)), pause: (ms) => hevyBudget.pause(ms) };
   return { budget, maxWaitMs, routineWrite: true };

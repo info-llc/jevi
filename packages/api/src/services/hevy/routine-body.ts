@@ -4,8 +4,9 @@
 // rutina id, created_at y updated_at; del ejercicio index y title; de la serie index) y el PUT admite notes en la rutina,
 // que el GET no documenta. el cuerpo sale del GET quitando en cada nivel solo esos campos de solo lectura, con ejercicios
 // y series en el orden de su index (el PUT ordena por posición); todo lo demás viaja tal cual, también lo que jevi no
-// conoce (notes de la rutina si llega, folder_id, superset_id, campos nuevos), salvo lo que se sabe que el PUT rechaza
-// (UNDOCUMENTED). del ejercicio cambian solo el peso y el
+// conoce (notes de la rutina si llega, folder_id, superset_id, campos nuevos). las notas de un ejercicio
+// van en pinned_notes, cada una solo con su texto: hevy les pone otro id en cada escritura y rechaza con un 400 las que
+// lo traen; notes es todas juntas, y enviarla sola las fundiría en una. del ejercicio cambian solo el peso y el
 // rango de sus series efectivas (normal y fallo; calentamientos y dropsets no) y su descanso. las listas de claves se
 // comprueban contra los tipos generados al compilar (keysOf) y contra la spec publicada en el aviso de deriva
 import { z } from 'zod';
@@ -20,35 +21,42 @@ type GetSet = NonNullable<GetExercise['sets']>[number];
 type PutRoutine = NonNullable<Schemas['PutRoutinesRequestBody']['routine']>;
 type PutExercise = Schemas['PutRoutinesRequestExercise'];
 type PutSet = Schemas['PutRoutinesRequestSet'];
+type PostRoutine = NonNullable<Schemas['PostRoutinesRequestBody']['routine']>;
+type PostExercise = Schemas['PostRoutinesRequestExercise'];
+type PostSet = Schemas['PostRoutinesRequestSet'];
 
 type Keys<T> = Extract<keyof T, string>;
 // exactamente las claves de T: una que falte o sobre no compila (regenerar openapi.d.ts obliga a revisar la lista)
 const keysOf = <T>(keys: Record<Keys<T>, true>): readonly string[] => Object.keys(keys);
 
-// las claves de cada nivel en la spec: el GET de una rutina y el cuerpo de su PUT
+// las claves de cada nivel en la spec: el GET de una rutina y los cuerpos de su PUT y de su POST
 export const ROUTINE_SPEC_KEYS = {
   get: {
     routine: keysOf<GetRoutine>({ id: true, title: true, folder_id: true, updated_at: true, created_at: true, exercises: true }),
-    exercise: keysOf<GetExercise>({ index: true, title: true, rest_seconds: true, notes: true, exercise_template_id: true, superset_id: true, sets: true }),
+    exercise: keysOf<GetExercise>({ index: true, title: true, rest_seconds: true, notes: true, pinned_notes: true, exercise_template_id: true, superset_id: true, sets: true }),
     set: keysOf<GetSet>({ index: true, type: true, weight_kg: true, reps: true, rep_range: true, distance_meters: true, duration_seconds: true, custom_metric: true }),
   },
   put: {
     routine: keysOf<PutRoutine>({ title: true, folder_id: true, notes: true, exercises: true }),
-    exercise: keysOf<PutExercise>({ exercise_template_id: true, superset_id: true, rest_seconds: true, notes: true, sets: true }),
+    exercise: keysOf<PutExercise>({ exercise_template_id: true, superset_id: true, rest_seconds: true, notes: true, pinned_notes: true, sets: true }),
     set: keysOf<PutSet>({ type: true, weight_kg: true, reps: true, distance_meters: true, duration_seconds: true, custom_metric: true, rep_range: true }),
   },
+  // crear una (programs.ts)
+  post: {
+    routine: keysOf<PostRoutine>({ title: true, folder_id: true, notes: true, exercises: true }),
+    exercise: keysOf<PostExercise>({ exercise_template_id: true, superset_id: true, rest_seconds: true, notes: true, pinned_notes: true, sets: true }),
+    set: keysOf<PostSet>({ type: true, weight_kg: true, reps: true, distance_meters: true, duration_seconds: true, custom_metric: true, rep_range: true }),
+  },
 } as const;
+export type RoutineSpecKeys = Record<keyof typeof ROUTINE_SPEC_KEYS, Record<RoutineLevel, string[]>>;
 export type RoutineLevel = keyof typeof ROUTINE_SPEC_KEYS.get;
 // las notas de la rutina: el PUT las admite y el GET no las documenta
 export const ROUTINE_NOTES_KEY: Keys<PutRoutine> = 'notes';
 const LEVELS = Object.keys(ROUTINE_SPEC_KEYS.get) as RoutineLevel[];
 
-// lo que el GET trae sin documentarlo y el PUT rechaza con un 400 (visto en la prueba en vivo del 2026-12-27)
-export const ROUTINE_PINNED_NOTES_KEY = 'pinned_notes';
-const UNDOCUMENTED: Readonly<Record<RoutineLevel, readonly string[]>> = { routine: [], exercise: [ROUTINE_PINNED_NOTES_KEY], set: [] };
 // lo que el GET trae y el PUT no admite: lo único que el cuerpo quita
 export const ROUTINE_READ_ONLY = Object.fromEntries(
-  LEVELS.map((level) => [level, new Set([...ROUTINE_SPEC_KEYS.get[level].filter((key) => !ROUTINE_SPEC_KEYS.put[level].includes(key)), ...UNDOCUMENTED[level]])]),
+  LEVELS.map((level) => [level, new Set(ROUTINE_SPEC_KEYS.get[level].filter((key) => !ROUTINE_SPEC_KEYS.put[level].includes(key)))]),
 ) as unknown as Readonly<Record<RoutineLevel, ReadonlySet<string>>>;
 
 const WORKING_SET_TYPES: ReadonlySet<string> = new Set(['normal', 'failure']);
@@ -94,6 +102,7 @@ export function plannedReps(sets: readonly RoutineSet[]): { min: number | null; 
   return reps.length ? { min: Math.min(...reps), max: Math.max(...reps) } : { min: null, max: null };
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const omit = (item: Record<string, unknown>, level: RoutineLevel): Record<string, unknown> => Object.fromEntries(Object.entries(item).filter(([key]) => !ROUTINE_READ_ONLY[level].has(key)));
 // en el orden de su index si todos lo traen; si no, el que vino
 const byIndex = <T extends { index?: number | null }>(items: readonly T[]): T[] => (items.every((item) => typeof item.index === 'number') ? [...items].sort((a, b) => a.index! - b.index!) : [...items]);
@@ -155,6 +164,10 @@ const changedSet = (set: RoutineSet, change: RoutineChange): Record<string, unkn
   ...(isWorkingSet(set) && rangeChange(change) ? { rep_range: { ...set.rep_range, start: change.repMin ?? set.rep_range!.start, end: change.repMax ?? set.rep_range!.end } } : {}),
 });
 
+// las notas del ejercicio como las quiere el PUT; sin pinned_notes en el GET, notes tal cual
+const withNotes = ({ pinned_notes: pinned, notes, ...exercise }: Record<string, unknown>): Record<string, unknown> =>
+  Array.isArray(pinned) ? { ...exercise, pinned_notes: pinned.map((note) => ({ content: isRecord(note) ? note.content : note })) } : { ...exercise, ...(notes === undefined ? {} : { notes }) };
+
 /** el GET llevado a la forma del PUT: sin los campos de solo lectura y en el orden de index, con cada cambio aplicado a
  *  su ejercicio (sin ninguno, la rutina tal cual: lo que restore-routine vuelve a escribir) */
 export const routinePutShape = (routine: WritableRoutine, changes: readonly ExerciseChange[] = []): HevyRoutinePut => {
@@ -162,7 +175,7 @@ export const routinePutShape = (routine: WritableRoutine, changes: readonly Exer
   const exercises = byIndex(routine.exercises).map((exercise) => {
     const change = byExercise.get(exercise.exercise_template_id);
     return {
-      ...omit(exercise, 'exercise'),
+      ...withNotes(omit(exercise, 'exercise')),
       ...(change && change.restSeconds !== null ? { rest_seconds: change.restSeconds } : {}),
       sets: byIndex(exercise.sets).map((set) => ({ ...omit(set, 'set'), ...(change ? changedSet(set, change) : {}) })),
     };
@@ -170,7 +183,6 @@ export const routinePutShape = (routine: WritableRoutine, changes: readonly Exer
   return { routine: { ...omit(routine, 'routine'), exercises } } as HevyRoutinePut;
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 // las rutas (solo claves e índices, nunca valores) donde difieren: números con tolerancia, ausente = null, listas de
 // la misma longitud
 const diffPaths = (a: unknown, b: unknown, path: string): string[] => {
@@ -185,14 +197,9 @@ const diffPaths = (a: unknown, b: unknown, path: string): string[] => {
  *  apariciones y series. solo rutas, para el log */
 export const routineDrift = (sent: HevyRoutinePut, after: WritableRoutine): string[] => diffPaths(sent.routine, routinePutShape(after).routine, 'routine');
 
-/** el texto de las notas fijadas de cada ejercicio, que el PUT no puede llevar: si tras escribir cambia, algo se perdió.
- *  su id y su fecha no cuentan: hevy las rehace en cada escritura a partir de las notas del ejercicio */
-export const pinnedNotes = (routine: WritableRoutine): string =>
-  JSON.stringify(byIndex(routine.exercises).map((exercise) => [exercise[ROUTINE_PINNED_NOTES_KEY] ?? []].flat().map((note) => (isRecord(note) ? (note.content ?? null) : note))));
-
-/** las claves de cada nivel del GET y del PUT de una rutina en una spec publicada (siguiendo sus $ref); null si no se
+/** las claves de cada nivel del GET, del PUT y del POST de una rutina en una spec publicada (siguiendo sus $ref); null si no se
  *  encuentran */
-export function routineSpecKeysOf(spec: unknown): { get: Record<RoutineLevel, string[]>; put: Record<RoutineLevel, string[]> } | null {
+export function routineSpecKeysOf(spec: unknown): RoutineSpecKeys | null {
   type Node = { $ref?: string; properties?: Record<string, Node>; items?: Node; content?: Record<string, { schema?: Node }>; [key: string]: unknown };
   const root = spec as { paths?: Record<string, Record<string, Node>>; components?: { schemas?: Record<string, Node> } } | null;
   const resolve = (node: Node | undefined): Node | undefined => (node?.$ref ? root?.components?.schemas?.[node.$ref.split('/').at(-1)!] : node);
@@ -206,5 +213,6 @@ export function routineSpecKeysOf(spec: unknown): { get: Record<RoutineLevel, st
   const path = root?.paths?.['/v1/routines/{routineId}'];
   const get = levels(resolve(json((path?.get?.responses as Record<string, Node> | undefined)?.['200'])?.properties?.routine));
   const put = levels(resolve(json(path?.put?.requestBody as Node | undefined)?.properties?.routine));
-  return get && put ? { get, put } : null;
+  const post = levels(resolve(json(root?.paths?.['/v1/routines']?.post?.requestBody as Node | undefined)?.properties?.routine));
+  return get && put && post ? { get, put, post } : null;
 }

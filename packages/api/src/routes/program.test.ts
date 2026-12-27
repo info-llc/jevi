@@ -3,7 +3,7 @@
 // fallo a medias sin duplicar nada, y que la próxima sesión lo siga; el cupo, la puerta, el tope de una cuenta gratis,
 // descartar, y las purgas
 import assert from 'node:assert/strict';
-import { after, afterEach, test } from 'node:test';
+import { after, afterEach, mock, test } from 'node:test';
 import { V0_RESULT_STATUS } from '@platform/runner-protocol';
 import type { NextSessionResponse, ProgramPrefs, ProgramResponse, ProgramView } from '@jevi/contracts';
 import app from '../app.js';
@@ -14,7 +14,8 @@ import { getProgram } from '../queries/program.js';
 import { callTool, claim, confirmedDaemon, grantAiConsent, installFakeAgentHost, toolNames } from '../testing/agent-env.js';
 import { cookie, routineTestEnv, WRITE } from '../testing/routine-env.js';
 import { testUser } from '../testing/hevy-env.js';
-import { AGENT_KIND, AGENT_TOOL, HEVY_ROUTINE_WRITE, PROGRAM } from '../constants.js';
+import { checkHevySpecDrift } from '../services/hevy/spec-drift.js';
+import { AGENT_KIND, AGENT_TOOL, HEVY_PROGRAM_CREATE_LIMIT, HEVY_ROUTINE_WRITE, PROGRAM } from '../constants.js';
 
 const env = routineTestEnv('jevi-program-');
 const { fake, progressing } = env;
@@ -138,6 +139,20 @@ test('un fallo a medias deja lo creado y repetir sigue por donde iba, sin duplic
   const done = await apply(user.token, half);
   assert.equal(done.status, 200);
   assert.deepEqual([((await done.json()) as ProgramView).hevy?.routines.length, count() - start, fake.state.folders.length - folders], [2, 2, 1]);
+});
+
+test('la spec de hevy cambiada cierra crear un programa como cierra cambiar una rutina, y cada titular tiene su tope', async () => {
+  const user = await proposed('prog-gates');
+  const posts = fake.state.routinePosts.length;
+  fake.state.spec = '{"openapi":"3.0.0","paths":{}}';
+  assert.equal(await checkHevySpecDrift(), 'routine_put');
+  assert.deepEqual(await (await apply(user.token, user.draft)).json(), { error: 'hevy_unavailable' });
+  mock.method(globalThis, 'fetch', async () => new Response(null, { status: 304 }), { times: 1 });
+  assert.equal(await checkHevySpecDrift(), 'unchanged');
+  fake.state.routineLimit = 0;
+  for (let i = 0; i < HEVY_PROGRAM_CREATE_LIMIT.max; i++) assert.deepEqual(await (await apply(user.token, (await statusOf(user.token)).draft!)).json(), { error: 'routine_limit' });
+  assert.deepEqual(await (await apply(user.token, (await statusOf(user.token)).draft!)).json(), { error: 'rate_limited' });
+  assert.equal(fake.state.routinePosts.length, posts, 'en hevy no se creó nada');
 });
 
 test('una cuenta gratis de hevy llena, la escritura apagada y descartar', async () => {

@@ -15,7 +15,7 @@ const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
 const json = (schema: unknown) => ({ content: { 'application/json': { schema } } });
 // una spec con el GET y el PUT de una rutina como los publica hevy: el GET por $ref a Routine con ejercicios y series
 // en línea, el PUT por $ref a su cuerpo, ejercicio y serie
-const specWith = (putSet: readonly string[] = ROUTINE_SPEC_KEYS.put.set, extra: Record<string, unknown> = {}) =>
+const specWith = (putSet: readonly string[] = ROUTINE_SPEC_KEYS.put.set, extra: Record<string, unknown> = {}, postKeys = true) =>
   JSON.stringify({
     openapi: '3.0.0',
     paths: {
@@ -24,6 +24,8 @@ const specWith = (putSet: readonly string[] = ROUTINE_SPEC_KEYS.put.set, extra: 
         get: { responses: { 200: json(props([], { routine: ref('Routine') })) } },
         put: { requestBody: json(ref('PutRoutinesRequestBody')) },
       },
+      // crear una lleva las mismas claves que cambiarla
+      '/v1/routines': { post: { requestBody: json(postKeys ? ref('PostRoutinesRequestBody') : props([])) } },
     },
     components: {
       schemas: {
@@ -33,6 +35,7 @@ const specWith = (putSet: readonly string[] = ROUTINE_SPEC_KEYS.put.set, extra: 
         PutRoutinesRequestBody: props([], { routine: props(ROUTINE_SPEC_KEYS.put.routine, { exercises: { type: 'array', items: ref('PutRoutinesRequestExercise') } }) }),
         PutRoutinesRequestExercise: props(ROUTINE_SPEC_KEYS.put.exercise, { sets: { type: 'array', items: ref('PutRoutinesRequestSet') } }),
         PutRoutinesRequestSet: props(putSet),
+        PostRoutinesRequestBody: props([], { routine: props(ROUTINE_SPEC_KEYS.post.routine, { exercises: { type: 'array', items: props(ROUTINE_SPEC_KEYS.post.exercise, { sets: { type: 'array', items: props(ROUTINE_SPEC_KEYS.post.set) } }) } }) }),
       },
     },
   });
@@ -43,6 +46,8 @@ test('una spec publicada distinta de la generada se marca como deriva; si toca l
   assert.equal(fake.count('GET /developers.hevy.com/openapi.json'), 1);
   fake.state.spec = specWith([...ROUTINE_SPEC_KEYS.put.set, 'rpe_target']);
   assert.equal(await checkHevySpecDrift(), 'routine_put', 'el PUT admite un campo nuevo en la serie');
+  fake.state.spec = specWith(undefined, {}, false);
+  assert.equal(await checkHevySpecDrift(), 'routine_put', 'crear una rutina ya no es como la conoce jevi');
   fake.state.spec = '{"openapi":"3.0.0","paths":{}}';
   assert.equal(await checkHevySpecDrift(), 'routine_put', 'sin el endpoint de la rutina tampoco se da por buena');
 });
