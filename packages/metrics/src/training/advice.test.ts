@@ -7,7 +7,7 @@ import type { History, RepRangeInput, SetInput, TemplateInput } from '../types.j
 import { adviseExercise, exerciseAdvice, routineAdvice, usualRange, weightStep } from './advice.js';
 import { byTemplate, exposuresOf } from './exposures.js';
 import { trainingInsights } from './insights.js';
-import { nextRoutine } from './next.js';
+import { nextRoutine, pickStands, ROTATION_DAYS } from './next.js';
 
 const AS_OF = '2026-12-20';
 const RANGE: RepRangeInput = { templateId: 'syn-t', min: 8, max: 12, hevy_derived: false };
@@ -147,4 +147,13 @@ test('la próxima rutina es la de la rotación que más lleva sin hacerse', () =
   assert.equal(nextRoutine(uses, AS_OF)?.routineId, 'a');
   assert.equal(nextRoutine([use('x', 9), use('y', 2)], AS_OF)?.routineId, 'x', 'sin rotación, lo hecho');
   assert.equal(nextRoutine([use('vieja', 60)], AS_OF), null);
+});
+
+test('la rutina elegida sigue en pie hasta que se hace o caduca', () => {
+  const DAY_MS = 86_400_000;
+  const pick = { routineId: 'a', atMs: 10 * DAY_MS };
+  const now = pick.atMs + DAY_MS;
+  assert.equal(pickStands(pick, [{ routineId: 'a', endMs: pick.atMs - 1 }, { routineId: 'b', endMs: now }], now), true);
+  assert.equal(pickStands(pick, [{ routineId: 'a', endMs: pick.atMs + 1 }], now), false);
+  assert.equal(pickStands(pick, [], pick.atMs + ROTATION_DAYS * DAY_MS), false);
 });

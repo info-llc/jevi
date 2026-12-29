@@ -1,4 +1,4 @@
-// la próxima sesión: de las rutinas en rotación (hechas al menos dos veces en las últimas 4 semanas o, si no hay
+// la próxima sesión: la que eligió el titular o, sin elegir, de las rutinas en rotación (hechas al menos dos veces en las últimas 4 semanas o, si no hay
 // ninguna, las que se hicieron), la que lleva más tiempo sin tocar
 import { addDays } from '@jevi/contracts';
 
@@ -10,6 +10,13 @@ export interface RoutineUse {
   date: string;
   startMs: number;
 }
+
+const DAY_MS = 86_400_000;
+
+/** si lo elegido sigue en pie: hasta que un entreno de esa rutina acabe después de elegirla (también el que ya estaba en
+ *  marcha) o pasen ROTATION_DAYS */
+export const pickStands = (pick: { routineId: string; atMs: number }, uses: readonly { routineId: string; endMs: number }[], nowMs: number): boolean =>
+  nowMs - pick.atMs < ROTATION_DAYS * DAY_MS && !uses.some((use) => use.routineId === pick.routineId && use.endMs >= pick.atMs);
 
 export function nextRoutine(uses: readonly RoutineUse[], asOf: string): RoutineUse | null {
   const recent = uses.filter((use) => use.date >= addDays(asOf, -ROTATION_DAYS) && use.date <= asOf);

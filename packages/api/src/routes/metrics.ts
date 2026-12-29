@@ -30,9 +30,10 @@ import {
 } from '@jevi/contracts';
 import { buildDayBundle } from '@jevi/metrics';
 import { getBodyProfile, updateBodyProfile } from '../queries/users.js';
+import { pickHevyRoutine } from '../queries/hevy.js';
 import { getUserGoal, saveUserGoal, saveUserTargets } from '../queries/weekly.js';
 import { exercise, exercises, goalOf, goalView, loadHistory, METRICS_HISTORY_DAYS, setUserTargets, trends, weekBundle, workoutBundle } from '../services/metrics.js';
-import { nextSession } from '../services/routines.js';
+import { nextSession, storedRoutine } from '../services/routines.js';
 import { localDateSchema } from './nutrition-schemas.js';
 import { API_ERRORS, HEVY_ID_MAX_CHARS, HTTP_STATUS } from '../constants.js';
 import { requireHealthConsent } from './guards.js';
@@ -63,6 +64,7 @@ const trendsQuery = z.object({ start: localDateSchema.optional() });
 const dayQuery = z.object({ date: localDateSchema.optional(), ...goalQuery });
 const exerciseQuery = z.object({ id: z.string().min(1).max(HEVY_ID_MAX_CHARS) });
 const workoutQuery = exerciseQuery.extend(goalQuery);
+const nextSchema = z.object({ routineId: exerciseQuery.shape.id.nullable() }).strict();
 const profileSchema = z
   .object({
     sex: z.enum(BMR_SEXES).nullable(),
@@ -134,7 +136,17 @@ metrics.get('/exercise', (c) => {
   return history ? c.json<ExerciseHistory>(history) : c.json({ error: API_ERRORS.notFound }, HTTP_STATUS.notFound);
 });
 
-metrics.get('/next', (c) => c.json<NextSessionResponse>({ next: nextSession(c.get('user').id, timezoneOf(c), Date.now()) }));
+metrics.get('/next', (c) => c.json<NextSessionResponse>(nextSession(c.get('user').id, timezoneOf(c), Date.now())));
+
+metrics.put('/next', async (c) => {
+  const body = nextSchema.safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return invalid(c);
+  const userId = c.get('user').id;
+  const { routineId } = body.data;
+  if (routineId !== null && !storedRoutine(userId, routineId)) return c.json({ error: API_ERRORS.notFound }, HTTP_STATUS.notFound);
+  pickHevyRoutine(userId, routineId);
+  return c.body(null, HTTP_STATUS.noContent);
+});
 
 metrics.get('/profile', (c) => c.json<BodyProfile>(getBodyProfile(c.get('user').id) ?? EMPTY_BODY_PROFILE));
 

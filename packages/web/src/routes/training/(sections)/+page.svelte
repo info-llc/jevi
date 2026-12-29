@@ -55,7 +55,8 @@
           <p class="muted small">{m.training_quality({ rpe: quality.setsMissingRpe, warmups: quality.probableWarmups })}</p>
         {/if}
       </section>
-      {#if data.next}<NextSession next={data.next} proposals={data.proposals.filter((p) => p.routineId === data.next?.routineId)} readonly={data.readonly} />{:else if current && advice.length}<NextLoads ready={readyToRaise(advice)} />{/if}
+      {#if data.next || (data.routines.length && !data.readonly)}<NextSession next={data.next} routines={data.routines} proposals={data.proposals.filter((p) => p.routineId === data.next?.routineId)} readonly={data.readonly} />{/if}
+      {#if !data.next && current && advice.length}<NextLoads ready={readyToRaise(advice)} />{/if}
       {#if data.latest}<ReviewFocus review={data.latest} area="training" />{/if}
     </div>
     <div class="column">

@@ -127,6 +127,8 @@
   "trend_change": "{pct} % en 4 semanas",
   "next_title": "Próxima sesión",
   "next_last": "Última vez: {date}",
+  "next_auto": "Automática",
+  "next_choose": "Elige una rutina",
   "insights_title": "Qué cambiar",
   "insight_easy_week": "Haz una semana más suave",
   "insight_easy_week_body": "{down} de {lifts} ejercicios están bajando tras {weeks} semanas seguidas. Haz más o menos la mitad de tus series.",

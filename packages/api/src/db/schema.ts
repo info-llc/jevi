@@ -204,6 +204,8 @@ export const hevyRoutine = sqliteTable(
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }),
     payloadJson: text('payload_json').notNull(),
     syncedAt: integer('synced_at', { mode: 'timestamp_ms' }).notNull(),
+    // cuándo la eligió el titular como próxima sesión (una como mucho); la sync no la toca
+    nextPickedAt: integer('next_picked_at', { mode: 'timestamp_ms' }),
     hevyDerived: hevyDerived(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.id] })],

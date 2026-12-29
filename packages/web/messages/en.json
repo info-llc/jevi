@@ -127,6 +127,8 @@
   "trend_change": "{pct}% in 4 weeks",
   "next_title": "Next session",
   "next_last": "Last done {date}",
+  "next_auto": "Automatic",
+  "next_choose": "Choose a routine",
   "insights_title": "What to change",
   "insight_easy_week": "Take an easier week",
   "insight_easy_week_body": "{down} of {lifts} lifts are dropping after {weeks} weeks in a row. Do about half your usual sets.",

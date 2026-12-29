@@ -1,14 +1,15 @@
 // la próxima sesión (/api/metrics/next) contra la api entera y el hevy falso: la rutina en rotación que más lleva sin
-// hacerse, con el consejo de cada ejercicio y lo que pide la rutina; sin rutinas en uso, null; y el tipo con lastre de
+// hacerse, con el consejo de cada ejercicio y lo que pide la rutina, o la que elige el titular; sin rutinas en uso, null; y el tipo con lastre de
 // hevy, que suma el peso corporal
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import type { ExerciseHistory, NextSessionResponse } from '@jevi/contracts';
 import app from '../app.js';
 import { getDb } from '../db/connection.js';
-import { hevyTemplate } from '../db/schema.js';
+import { hevyTemplate, hevyWorkout } from '../db/schema.js';
 import { linkHevyAccount } from '../services/hevy/connect.js';
 import { hevySyncIdle } from '../services/hevy/sync.js';
+import { getHevyConnection, listHevyRoutines, saveHevyRoutines } from '../queries/hevy.js';
 import { upsertManualWeight } from '../queries/weights.js';
 import { makeRoutine, makeWorkout } from '../testing/fake-hevy.js';
 import { testUser } from '../testing/hevy-env.js';
@@ -17,7 +18,10 @@ import { cookie, routineTestEnv } from '../testing/routine-env.js';
 const env = routineTestEnv('jevi-next-session-');
 after(env.cleanup);
 const { fake, now, DAY } = env;
-const nextOf = async (token: string) => ((await (await app.request('/api/metrics/next', { headers: cookie(token) })).json()) as NextSessionResponse).next;
+const sessionOf = async (token: string) => (await (await app.request('/api/metrics/next', { headers: cookie(token) })).json()) as NextSessionResponse;
+const nextOf = async (token: string) => (await sessionOf(token)).next;
+const pick = async (token: string, body: unknown) =>
+  (await app.request('/api/metrics/next', { method: 'PUT', headers: { ...cookie(token), 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' }, body: JSON.stringify(body) })).status;
 
 test('la rutina que más lleva sin hacerse, con el consejo de sus ejercicios o lo que ella pide', async () => {
   fake.addUser('h-next');
@@ -65,4 +69,58 @@ test('los cambios de rutina salen solo de las que usa; quien no entrena desde ru
   assert.equal(await linkHevyAccount(userId, fake.code('h-used'), false), 'connected');
   await hevySyncIdle();
   assert.deepEqual((await env.proposalsOf(token)).map((p) => p.routineId), ['rt-used']);
+});
+
+test('el titular elige la próxima: aguanta una sync y otros entrenos, y se acaba al hacerla o al volver a la automática', async () => {
+  const lift = [{ template: 'BENCH', weightKg: 100, repMin: 3, repMax: 5 }];
+  const done = (hevyUser: string, id: string, at: number, routine: string) => fake.putWorkout(hevyUser, { ...makeWorkout(id, at, { templates: ['BENCH'] }), routine_id: routine });
+  fake.addUser('h-pick');
+  fake.setRoutines('h-pick', [makeRoutine('rp-a', lift, { title: 'A' }), makeRoutine('rp-b', lift, { title: 'B' }), makeRoutine('rp-c', lift, { title: 'C' })]);
+  [9, 5].forEach((daysAgo) => done('h-pick', `pa${daysAgo}`, now - daysAgo * DAY, 'rp-a'));
+  [7, 3].forEach((daysAgo) => done('h-pick', `pb${daysAgo}`, now - daysAgo * DAY, 'rp-b'));
+  done('h-pick', 'pc', now - 60 * DAY, 'rp-c');
+  const { userId, token } = testUser('pick');
+  assert.equal(await linkHevyAccount(userId, fake.code('h-pick'), false), 'connected');
+  await hevySyncIdle();
+  const auto = await sessionOf(token);
+  assert.deepEqual([auto.next?.routineId, auto.next?.picked, auto.routines], ['rp-a', false, [{ id: 'rp-a', title: 'A' }, { id: 'rp-b', title: 'B' }, { id: 'rp-c', title: 'C' }]]);
+
+  assert.equal(await pick(token, { routineId: 'rp-b' }), 204);
+  assert.equal((await nextOf(token))?.routineId, 'rp-b');
+  assert.equal(await pick(token, { routineId: null }), 204);
+  assert.deepEqual((await sessionOf(token)).next, auto.next, 'de vuelta a la automática');
+  assert.equal(await pick(token, { routineId: 'rp-b' }), 204);
+  assert.equal(await pick(token, { routineId: 'rp-c' }), 204, 'la última elegida manda');
+  const picked = await nextOf(token);
+  assert.deepEqual([picked?.routineId, picked?.picked, picked?.lastDate], ['rp-c', true, new Date(now - 60 * DAY).toISOString().slice(0, 10)], 'con su última vez aunque sea antigua');
+  assert.equal(await pick(token, { routineId: 'nope' }), 404);
+  assert.equal(await pick(token, {}), 400);
+  assert.equal(await pick(testUser('pick-other').token, { routineId: 'rp-c' }), 404, 'la rutina de otro');
+
+  const connection = getHevyConnection(userId)!;
+  const copies = listHevyRoutines(userId).map(({ id, title, updatedAt, payloadJson }) => ({ id, title: title!, updatedAt, payloadJson }));
+  saveHevyRoutines(userId, connection.hevyUserId, { routines: copies, complete: true, syncedAt: new Date() });
+  assert.equal((await nextOf(token))?.routineId, 'rp-c', 'la sync no la toca');
+
+  const log = (id: string, routineId: string, from: number, to: number) =>
+    getDb().insert(hevyWorkout).values({ userId, id, startTime: new Date(from), endTime: new Date(to), updatedAt: new Date(to), syncedAt: new Date(to), payloadJson: JSON.stringify({ id, routine_id: routineId, exercises: [] }) }).run();
+  const at = Date.now();
+  const MINUTE = 60_000;
+  log('pick-other', 'rp-a', at - MINUTE, at + MINUTE);
+  assert.equal((await nextOf(token))?.routineId, 'rp-c', 'otra rutina no la gasta');
+  log('pick-done', 'rp-c', at - 30 * MINUTE, at + MINUTE);
+  const following = await nextOf(token);
+  assert.deepEqual([following?.routineId, following?.picked], ['rp-b', false], 'hecha, aunque ya estuviera en marcha al elegirla');
+});
+
+test('sin ninguna que toque también puede elegir', async () => {
+  fake.addUser('h-idle');
+  fake.setRoutines('h-idle', [makeRoutine('ri-a', [{ template: 'BENCH', weightKg: 100, repMin: 3, repMax: 5 }], { title: 'A' })]);
+  const { userId, token } = testUser('idle');
+  assert.equal(await linkHevyAccount(userId, fake.code('h-idle'), false), 'connected');
+  await hevySyncIdle();
+  assert.deepEqual(await sessionOf(token), { next: null, routines: [{ id: 'ri-a', title: 'A' }] });
+  assert.equal(await pick(token, { routineId: 'ri-a' }), 204);
+  const next = await nextOf(token);
+  assert.deepEqual([next?.routineId, next?.picked, next?.lastDate, next?.program], ['ri-a', true, null, null]);
 });
