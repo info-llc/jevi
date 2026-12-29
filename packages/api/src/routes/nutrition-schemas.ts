@@ -1,6 +1,5 @@
-// validación compartida de lo que llega a /api/foods, /api/meals, /api/recipes y /api/saved-meals: nutrientes (por
-// 100 g o de una línea, de nutrient-schemas.ts), alimentos propios, comidas, recetas, comidas guardadas y el texto de
-// una comida. un opcional que falte llega como null
+// validación compartida de lo que llega a /api/foods, /api/meals, /api/recipes: nutrientes (por
+// 100 g o de una línea, de nutrient-schemas.ts), alimentos propios, comidas, recetas y el texto de una comida. un opcional que falte llega como null
 import { z } from 'zod';
 import { isLocalDate, MEAL_LIBRARY_LIMITS, MEAL_TEXT_MAX_CHARS, MEAL_SLOTS, normalizeGtin, parseFoodRef, type FoodRef } from '@jevi/contracts';
 import { nutrientsSchema, per100Schema } from '../nutrient-schemas.js';
@@ -88,17 +87,17 @@ export const recipeSchema = z
     servings: servingsSchema,
     cookedWeightG: libraryGrams.nullish().transform((value) => value ?? null),
     items: z
-      .array(z.object({ ref: foodRefSchema, grams: libraryGrams }).strict())
+      .array(
+        z.union([
+          z.object({ ref: foodRefSchema, grams: libraryGrams }).strict(),
+          z.object({ name, grams: libraryGrams.nullable(), nutrients: nutrientsSchema(MAX_MANUAL_KCAL, MAX_ITEM_GRAMS) }).strict(),
+        ]),
+      )
       .min(1)
       .max(MEAL_LIBRARY_LIMITS.recipeItems),
   })
   .strict();
 
-const slotOfDay = { localDate: localDateSchema, slot: z.enum(MEAL_SLOTS) };
-export const savedMealSchema = z.union([
-  z.object({ name: libraryName, ...slotOfDay }).strict(),
-  z.object({ name: libraryName, slot: z.enum(MEAL_SLOTS), items: z.array(itemSchema).min(1).max(MAX_MEAL_ITEMS) }).strict(),
-]);
-export const savedMealLogSchema = z.object(slotOfDay).strict();
+export const recipeFromDaySchema = z.object({ name: libraryName, localDate: localDateSchema, slot: z.enum(MEAL_SLOTS) }).strict();
 
 export const mealTextSchema = z.object({ text: z.string().max(MEAL_TEXT_MAX_CHARS) }).strict();

@@ -224,7 +224,7 @@ Rules:
   - `hevy_template`, `muscle_override`, `hevy_workout(payload_json, updated_at, deleted_at, input_hash)`, `hevy_set` and `hevy_routine`.
 - **Body:** `weight_entry(local_date, kg, fat_pct, source manual|hevy|healthkit|health_connect)`, unique on (user, date, source), with precedence manual > device > Hevy.
 - **Food:**
-  - `user_food`, `food_alias`, `portion_prior`, `recipe`/`recipe_item` (raw grams plus `cooked_weight_g`), `saved_meal`/`saved_meal_item`
+  - `user_food`, `food_alias`, `portion_prior`, `recipe`/`recipe_item` (raw grams plus `cooked_weight_g`; since 2026-12-29 also the meals the user repeats, as recipes of one serving, instead of `saved_meal`)
   - `off_product(ean, json, fetched_at)`: a private cache, never exported
   - In foods.sqlite: `food`, `food_portion`, `food_fts` (FTS5, unaccent, es/en aliases)
 - **Meals:**
@@ -331,7 +331,7 @@ Rules:
 4. **Items.** `{est, low, high}` grams with a basis. Only ids from `agent_food_ref` are accepted, or `new:<n>` for a food described in the proposal.
 5. **Propose.** `propose_meal` validates with zod, computes macros in code, and returns warnings or `isError` so the agent can retry.
 6. **Clarify.** At most one question; without `ask_user`, it rides on the card.
-7. **Confirm.** The user confirms or edits, to log it on the day or to save a meal, a recipe or their own foods. Corrections update priors and aliases, and an item set confirmed 3 times becomes a saved-meal suggestion.
+7. **Confirm.** The user confirms or edits, to log it on the day or to save a recipe or their own foods. Corrections update priors and aliases, and an item set confirmed 3 times becomes a saved-meal suggestion.
 
 **Evaluator lint** rejects unknown evidence ids, numbers more than 1% off the bundle, scores more than ±1 from their anchor without a `delta_reason`, more than 6 recommendations or one without a success metric, none about training when the bundle has it, a finding or recommendation resting only on missing data, and any text naming jevi: a review speaks as jevi (3 attempts). `onResult` requeues once if the artifact is missing, then fails visibly.
 

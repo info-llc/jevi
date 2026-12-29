@@ -1,4 +1,4 @@
-// guardar en la biblioteca lo que el agente propone (texto o foto): una comida, una receta o unos alimentos, y registrar
+// guardar en la biblioteca lo que el agente propone (texto o foto): una receta (un plato o una comida que se repite) o unos alimentos, y registrar
 // con un alimento que no estaba en ninguna base. los nuevos pasan a ser propios al confirmar, marcados si los estimó la
 // ia; un fallo al confirmar no deja nada a medias
 import assert from 'node:assert/strict';
@@ -15,7 +15,6 @@ import {
   type MealEstimateView,
   type ProposedFood,
   type RecipesResponse,
-  type SavedMealsResponse,
   type UserFood,
   type UserFoodsResponse,
 } from '@jevi/contracts';
@@ -58,14 +57,15 @@ async function request(user: User, goal: MealEstimateGoal, seen: string = FIXTUR
   assert.equal(res.status, 202);
   const { id } = (await res.json()) as MealEstimateView;
   const { run, token } = await claim(host, user.daemon);
-  await callTool(host, token, AGENT_TOOL.foodGet, { ref: seen });
+  const see = (ref: string) => callTool(host, token, AGENT_TOOL.foodGet, { ref });
+  await see(seen);
   const propose = (input: unknown) => callTool(host, token, AGENT_TOOL.proposeMeal, input);
   const finish = async () => {
     await user.daemon.result(run.id, { segment: run.segment, status: V0_RESULT_STATUS.done, result: 'ok', model: 'sonnet' });
     return (await read<MealEstimatesResponse>(user.token, `/api/meal-estimates?date=${DAY}`)).estimates.find((estimate) => estimate.id === id)!;
   };
   const confirm = (body: Partial<MealEstimateConfirm>) => send(user.token, 'POST', `/api/meal-estimates/${id}/confirm`, { items: [], ...body });
-  return { id, run, propose, finish, confirm };
+  return { id, run, see, propose, finish, confirm };
 }
 
 const reviewed = (food: ProposedFood, index = 0) => {
@@ -75,16 +75,16 @@ const reviewed = (food: ProposedFood, index = 0) => {
 const foodsOf = async (user: User) => (await read<UserFoodsResponse>(user.token, '/api/foods/mine')).foods;
 const dayOf = (user: User) => read<DayLogResponse>(user.token, `/api/days/${DAY}`);
 
-test('guardar una comida: un alimento que no está en ninguna base pasa a propio, marcado, y el día no cambia', async () => {
+test('guardar una comida que se repite, como receta de una ración: un alimento que no está en ninguna base pasa a propio, marcado, y el día no cambia', async () => {
   const user = await agentUser('save-meal');
-  const { run, propose, finish, confirm } = await request(user, 'meal');
-  assert.ok(run.prompt.includes('save a meal they repeat') && run.prompt.includes('new:0'));
+  const { run, propose, finish, confirm } = await request(user, 'recipe');
+  assert.ok(run.prompt.includes('a meal they repeat') && run.prompt.includes('new:0'));
 
   const rejected = async (input: unknown, issue: string) => {
     const result = await propose(input);
     assert.ok(!result.ok && result.text.includes(issue), `${issue}: ${result.ok ? 'aceptada' : result.text}`);
   };
-  const meal = { name: 'Desayuno', foods: [GRANOLA], items: [chicken(100), granola(60)] };
+  const meal = { name: 'Desayuno', servings: 1, foods: [GRANOLA], items: [chicken(100), granola(60)] };
   await rejected({ ...meal, name: undefined }, 'name: missing');
   await rejected({ ...meal, items: [] }, 'items: missing');
   await rejected({ ...meal, items: [chicken(100)] }, 'foods[0]: unused_food');
@@ -97,21 +97,22 @@ test('guardar una comida: un alimento que no está en ninguna base pasa a propio
   assert.ok(proposed.ok, 'text' in proposed ? proposed.text : '');
   assert.equal(proposed.data.totals.kcal, 121 + 222, 'en código, también con el alimento nuevo');
   const { proposal, goal } = await finish();
-  assert.deepEqual([goal, proposal!.name, proposal!.items.map((item) => item.ref)], ['meal', 'Desayuno', [FIXTURE_FOODS.chicken, 'new:0']]);
+  assert.deepEqual([goal, proposal!.name, proposal!.items.map((item) => item.ref)], ['recipe', 'Desayuno', [FIXTURE_FOODS.chicken, 'new:0']]);
 
   const items = [{ index: 0, grams: 120 }, { index: 1, grams: 50 }];
   const foods = [reviewed(proposal!.foods[0]!)];
-  assert.equal((await confirm({ items, foods })).status, 400, 'sin nombre');
-  assert.equal((await confirm({ items, name: 'Desayuno' })).status, 400, 'sin el alimento nuevo de una línea');
-  assert.equal((await confirm({ items, foods, name: 'Mi desayuno' })).status, 201);
+  assert.equal((await confirm({ items, foods, servings: 1 })).status, 400, 'sin nombre');
+  assert.equal((await confirm({ items, name: 'Desayuno', servings: 1 })).status, 400, 'sin el alimento nuevo de una línea');
+  const body = { items, foods, name: 'Mi desayuno', servings: 1 };
+  assert.equal((await confirm(body)).status, 201);
 
-  const [saved] = (await read<SavedMealsResponse>(user.token, '/api/saved-meals')).meals;
+  const [saved] = (await read<RecipesResponse>(user.token, '/api/recipes')).recipes;
   const [own] = await foodsOf(user);
   assert.deepEqual([own!.name, own!.estimated], [GRANOLA.name, true]);
-  assert.deepEqual([saved!.name, saved!.slot, saved!.items.map((item) => [item.ref, item.grams])], ['Mi desayuno', 'breakfast', [[FIXTURE_FOODS.chicken, 120], [own!.ref, 50]]]);
+  assert.deepEqual([saved!.name, saved!.servingG, saved!.items.map((item) => [item.ref, item.grams])], ['Mi desayuno', 170, [[FIXTURE_FOODS.chicken, 120], [own!.ref, 50]]]);
   assert.deepEqual((await dayOf(user)).meals, [], 'guardar no registra');
   assert.equal((await read<FoodDetail>(user.token, `/api/foods/item?ref=${own!.ref}`)).estimated, true);
-  assert.equal((await confirm({ items, foods, name: 'Mi desayuno' })).status, 409, 'ya cerrada');
+  assert.equal((await confirm(body)).status, 409, 'ya cerrada');
 
   const again = await request(user, 'log');
   const repeated = await again.propose({ foods: [GRANOLA], items: [granola(60)] });
@@ -122,7 +123,7 @@ test('guardar una comida: un alimento que no está en ninguna base pasa a propio
   assert.equal(edited.estimated, false, 'editado a mano deja de ser una estimación');
 });
 
-test('guardar una receta: gramos de la tanda entera, raciones del titular y ninguna receta dentro', async () => {
+test('guardar una receta: gramos de la tanda entera, raciones del titular, y una receta dentro entra como sus ingredientes', async () => {
   const user = await agentUser('save-recipe');
   const first = await request(user, 'recipe');
   assert.ok(first.run.prompt.includes('for the whole batch'));
@@ -141,8 +142,12 @@ test('guardar una receta: gramos de la tanda entera, raciones del titular y ning
   assert.deepEqual([saved!.name, saved!.servings, saved!.servingG], [recipe.name, 8, 325]);
 
   const second = await request(user, 'recipe', saved!.ref);
-  const nested = await second.propose({ ...recipe, items: [{ ...chicken(100), ref: saved!.ref }] });
-  assert.ok(!nested.ok && nested.text.includes('items[0]: nested_recipe'));
+  await second.see(FIXTURE_FOODS.chicken);
+  assert.ok((await second.propose({ name: 'Con arroz', servings: 1, items: [{ ...chicken(325), ref: saved!.ref }, chicken(100)] })).ok);
+  await second.finish();
+  assert.equal((await second.confirm({ items: [{ index: 0, grams: 325 }], name: 'Una ración', servings: 1 })).status, 201);
+  const inner = (await read<RecipesResponse>(user.token, '/api/recipes')).recipes.find((other) => other.name === 'Una ración');
+  assert.deepEqual(inner!.items.map((item) => [item.ref, item.grams]), [[FIXTURE_FOODS.chicken, 325]]);
 });
 
 test('guardar alimentos: los de una etiqueta entran como están escritos, con lo que el titular corrige', async () => {

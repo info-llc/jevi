@@ -12,6 +12,8 @@ export interface NewMealItem {
   brand: string | null;
   grams: number | null;
   basis: MealItemBasis;
+  // de una receta: cuántas raciones
+  servings?: number | null;
   nutrients: Nutrients;
 }
 
@@ -90,11 +92,11 @@ function dropEmptyMeal(userId: number, mealId: number, tx: Tx): void {
 }
 
 // los nutrientes de la línea escalan con los gramos (la foto no se recalcula desde el alimento, que pudo cambiar).
-function scaledTo(item: MealItemRow, grams: number): (Nutrients & { grams: number }) | null {
+function scaledTo(item: MealItemRow, grams: number): (Nutrients & Pick<MealItemRow, 'grams' | 'servings'>) | null {
   if (!item.grams) return null;
   const nutrients = scaleNutrients(pickNutrients(item), grams / item.grams);
   if (nutrients.kcal > MAX_ITEM_KCAL) throw new TooMuchEnergyError();
-  return { grams, ...nutrients };
+  return { grams, servings: item.servings === null ? null : (item.servings * grams) / item.grams, ...nutrients };
 }
 
 // corrige los gramos de una línea y la pasa a otra comida del mismo día (a una propia, con su hora). null si no es del
@@ -119,6 +121,24 @@ export const updateMealItem = (userId: number, id: number, { grams, slot }: Meal
       .get();
     dropEmptyMeal(userId, found.item.mealId, tx);
     return item;
+  });
+
+export const getMealItem = (userId: number, id: number): MealItemRow | null =>
+  getDb().select().from(mealItem).where(and(eq(mealItem.userId, userId), eq(mealItem.id, id))).get() ?? null;
+
+// cambia la línea por otras en la misma comida; false si no es del titular
+export const replaceMealItem = (userId: number, id: number, items: readonly NewMealItem[]): boolean =>
+  getDb().transaction((tx) => {
+    const removed = tx
+      .delete(mealItem)
+      .where(and(eq(mealItem.userId, userId), eq(mealItem.id, id)))
+      .returning({ mealId: mealItem.mealId })
+      .get();
+    if (!removed) return false;
+    tx.insert(mealItem)
+      .values(items.map(({ nutrients, ...item }) => ({ userId, mealId: removed.mealId, ...item, ...nutrients })))
+      .run();
+    return true;
   });
 
 // borra la línea y, si era la última, su comida
@@ -208,9 +228,9 @@ export function lastAmounts(userId: number, refs: readonly FoodRef[]): Map<strin
     .where(and(eq(mealItem.userId, userId), inArray(mealItem.foodRef, [...refs]), gt(mealItem.grams, 0)))
     .groupBy(mealItem.foodRef);
   const rows = getDb()
-    .select({ ref: mealItem.foodRef, grams: mealItem.grams, basis: mealItem.basis })
+    .select({ ref: mealItem.foodRef, grams: mealItem.grams, basis: mealItem.basis, servings: mealItem.servings })
     .from(mealItem)
     .where(and(eq(mealItem.userId, userId), inArray(mealItem.id, latest)))
     .all();
-  return new Map(rows.map(({ ref, grams, basis }) => [ref!, { grams: grams!, basis }]));
+  return new Map(rows.map(({ ref, grams, basis, servings }) => [ref!, { grams: grams!, basis, servings }]));
 }

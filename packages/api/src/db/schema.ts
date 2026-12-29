@@ -11,7 +11,6 @@ import {
   CONSENT_KINDS,
   DAY_COMPLETENESS,
   DELETION_SCOPES,
-  FOOD_SOURCES,
   GOAL_KINDS,
   HEVY_CONNECTION_STATUSES,
   ITEM_SOURCES,
@@ -261,8 +260,8 @@ export const weightEntry = sqliteTable(
 );
 
 // ---------- comida ----------
-// kcal y macros obligatorios, el resto null si la fuente no lo da: por 100 g en user_food, de la línea en meal_item,
-// recipe_item y saved_meal_item
+// kcal y macros obligatorios, el resto null si la fuente no lo da: por 100 g en user_food, de la línea en meal_item
+// y recipe_item
 const nutrientColumns = () => ({
   kcal: real('kcal').notNull(),
   protein: real('protein').notNull(),
@@ -332,6 +331,8 @@ export const mealItem = sqliteTable(
     brand: text('brand'),
     grams: real('grams'),
     basis: text('basis', { enum: MEAL_ITEM_BASES }).notNull(),
+    // de una receta: las raciones que eran al registrarla (la receta puede cambiar o borrarse)
+    servings: real('servings'),
     ...nutrientColumns(),
   },
   // food_ref puede ser nulo: la exportación pagina por idx_meal_item_user (titular y rowid)
@@ -361,13 +362,15 @@ export const recipe = sqliteTable(
     nameKey: text('name_key').notNull(),
     servings: real('servings').notNull(),
     cookedWeightG: real('cooked_weight_g'),
+    lastUsedAt: integer('last_used_at', { mode: 'timestamp_ms' }),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
   },
   (t) => [index('idx_recipe_user_name_key').on(t.userId, t.nameKey)],
 );
 
-// ingrediente de una receta con sus gramos en crudo y la foto de sus nutrientes al guardarla, como meal_item
+// ingrediente de una receta con sus gramos en crudo y la foto de sus nutrientes al guardarla, como meal_item. sin
+// alimento detrás (kcal tecleadas), food_ref null, y grams también si no se sabe su peso
 export const recipeItem = sqliteTable(
   'recipe_item',
   {
@@ -376,48 +379,15 @@ export const recipeItem = sqliteTable(
       .notNull()
       .references(() => recipe.id, { onDelete: 'cascade' }),
     userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-    foodRef: text('food_ref').notNull(),
-    source: text('source', { enum: FOOD_SOURCES }).notNull(),
-    name: text('name').notNull(),
-    brand: text('brand'),
-    grams: real('grams').notNull(),
-    ...nutrientColumns(),
-  },
-  // por titular: la exportación pagina por él (con el rowid que cierra el índice)
-  (t) => [index('idx_recipe_item_recipe').on(t.recipeId), index('idx_recipe_item_user').on(t.userId)],
-);
-
-// comida guardada para volver a registrarla de un toque: copia de las líneas de un día y momento (con su foto)
-export const savedMeal = sqliteTable(
-  'saved_meal',
-  {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-    name: text('name').notNull(),
-    slot: text('slot', { enum: MEAL_SLOTS }).notNull(),
-    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
-    lastUsedAt: integer('last_used_at', { mode: 'timestamp_ms' }),
-  },
-  (t) => [index('idx_saved_meal_user').on(t.userId)],
-);
-
-export const savedMealItem = sqliteTable(
-  'saved_meal_item',
-  {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    savedMealId: integer('saved_meal_id')
-      .notNull()
-      .references(() => savedMeal.id, { onDelete: 'cascade' }),
-    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     foodRef: text('food_ref'),
     source: text('source', { enum: ITEM_SOURCES }).notNull(),
     name: text('name').notNull(),
     brand: text('brand'),
     grams: real('grams'),
-    basis: text('basis', { enum: MEAL_ITEM_BASES }).notNull(),
     ...nutrientColumns(),
   },
-  (t) => [index('idx_saved_meal_item_meal').on(t.savedMealId), index('idx_saved_meal_item_user').on(t.userId)],
+  // por titular: la exportación pagina por él (con el rowid que cierra el índice)
+  (t) => [index('idx_recipe_item_recipe').on(t.recipeId), index('idx_recipe_item_user').on(t.userId)],
 );
 
 // ---------- open food facts ----------
@@ -471,7 +441,7 @@ export const mealEstimate = sqliteTable(
     userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     localDate: text('local_date').notNull(),
     slot: text('slot', { enum: MEAL_SLOTS }).notNull(),
-    // registrarla en su día o guardarla en la biblioteca (comida, receta o alimentos)
+    // registrarla en su día o guardarla en la biblioteca (receta o alimentos)
     goal: text('goal', { enum: MEAL_ESTIMATE_GOALS }).notNull().default('log'),
     input: text('input', { enum: MEAL_INPUT_KINDS }).notNull(),
     // lo que escribió o dictó el titular, recortado y sin caracteres de control
@@ -835,8 +805,6 @@ export type UserFoodRow = typeof userFood.$inferSelect;
 export type MealItemRow = typeof mealItem.$inferSelect;
 export type RecipeRow = typeof recipe.$inferSelect;
 export type RecipeItemRow = typeof recipeItem.$inferSelect;
-export type SavedMealRow = typeof savedMeal.$inferSelect;
-export type SavedMealItemRow = typeof savedMealItem.$inferSelect;
 export type OffProductRow = typeof offProduct.$inferSelect;
 export type MealEstimateRow = typeof mealEstimate.$inferSelect;
 export type RunnerNoticeRow = typeof runnerNotice.$inferSelect;

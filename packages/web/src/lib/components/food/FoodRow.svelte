@@ -1,5 +1,5 @@
 <script lang="ts">
-  // una fila de la lista de alimentos o comidas guardadas: tocarla la abre y el + la registra tal como dice
+  // una fila de la lista de alimentos o recetas: tocarla la abre y el + la registra tal como dice
   import type { Snippet } from 'svelte';
   import Check from '@lucide/svelte/icons/check';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';

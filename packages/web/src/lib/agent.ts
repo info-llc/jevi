@@ -96,7 +96,6 @@ export const BASIS_LABELS: Record<MealGramBasis, () => string> = {
 // para qué se pide: su nombre, qué se escribe y qué hace confirmar
 export const GOAL_TEXT: Record<MealEstimateGoal, { label: () => string; describe: () => string; confirm: () => string }> = {
   log: { label: m.estimate_goal_log, describe: m.estimate_text, confirm: m.estimate_confirm },
-  meal: { label: m.estimate_goal_meal, describe: m.estimate_text_meal, confirm: m.estimate_save_meal },
   recipe: { label: m.estimate_goal_recipe, describe: m.estimate_text_recipe, confirm: m.estimate_save_recipe },
   food: { label: m.estimate_goal_food, describe: m.estimate_text_food, confirm: m.estimate_save_food },
 };

@@ -13,7 +13,6 @@ import {
   MEAL_QUESTION_MAX_CHARS,
   newFoodIndex,
   normalizeGtin,
-  parseFoodRef,
   recipeNutrition,
   scaleNutrients,
   sumNutrients,
@@ -68,7 +67,6 @@ export const PROPOSAL_ISSUES = [
   'unknown_food',
   'too_much_energy',
   'too_little',
-  'nested_recipe',
   'missing',
   'unused_food',
   'existing_food',
@@ -86,8 +84,6 @@ export interface ProposalIssue {
 export type ProposalResult = { proposal: MealProposal } | { issues: ProposalIssue[] };
 type LineFood = Pick<FoodDetail, 'source' | 'name' | 'brand' | 'per100' | 'portions' | 'servingG'> & { ref: MealProposalItem['ref']; mismatch: boolean };
 type Line = { issue: ProposalIssue } | { line: MealProposalItem; warnings: MealProposalWarning[] };
-
-const RECIPE_SOURCE = 'recipe';
 
 // la ración de referencia de un alimento: la mayor de sus raciones o la del envase
 const referenceGrams = (food: LineFood): number | null => Math.max(0, ...food.portions.map((p) => p.grams), food.servingG ?? 0) || null;
@@ -145,7 +141,6 @@ function buildLine(i: number, item: ProposedItem, food: LineFood | ProposalIssue
   if (typeof food === 'string') return issue(food);
   const nutrients = scaleNutrients(food.per100, item.grams.est / GRAMS_PER_100);
   if (goal === 'recipe') {
-    if (parseFoodRef(food.ref)?.source === RECIPE_SOURCE) return issue('nested_recipe');
     if (item.grams.est < MEAL_LIBRARY_LIMITS.minGrams) return issue('too_little');
   } else if (nutrients.kcal > MAX_ITEM_KCAL) return issue('too_much_energy');
   const { ref, source, name, brand } = food;
@@ -157,8 +152,7 @@ export function buildMealProposal(userId: number, runId: number, goal: MealEstim
   const foods = input.foods.map(proposedFood);
   // al guardar alimentos no hay líneas
   const items = goal === 'food' ? [] : input.items;
-  const named = goal === 'meal' || goal === 'recipe';
-  const name = named ? oneLine(input.name, MEAL_LIBRARY_LIMITS.nameChars) : null;
+  const name = goal === 'recipe' ? oneLine(input.name, MEAL_LIBRARY_LIMITS.nameChars) : null;
   const servings = goal === 'recipe' ? (input.servings ?? null) : null;
   const cookedWeightG = goal === 'recipe' ? (input.cookedWeightG ?? null) : null;
 
@@ -167,7 +161,7 @@ export function buildMealProposal(userId: number, runId: number, goal: MealEstim
   const used = new Set(items.map((item) => newFoodIndex(item.ref)));
   const missing = [
     ...(goal === 'food' ? (foods.length ? [] : ['foods']) : items.length ? [] : ['items']),
-    ...(named && !name ? ['name'] : []),
+    ...(goal === 'recipe' && !name ? ['name'] : []),
     ...(goal === 'recipe' && servings === null ? ['servings'] : []),
   ];
   const issues: ProposalIssue[] = [

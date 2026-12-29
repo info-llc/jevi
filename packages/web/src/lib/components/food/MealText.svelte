@@ -128,10 +128,10 @@
   {@render children?.()}
   {#if drafts?.length}
     {#if name === null}
-      <button type="button" class="link save" disabled={busy || !ready} onclick={() => (name = '')}>{m.saved_meal_save()}</button>
+      <button type="button" class="link save" disabled={busy || !ready} onclick={() => (name = '')}>{m.recipe_save()}</button>
     {:else}
       <form class="save" onsubmit={save}>
-        <input type="text" required maxlength={MEAL_LIBRARY_LIMITS.nameChars} aria-label={m.field_name()} placeholder={m.saved_meal_name_placeholder()} bind:value={name} />
+        <input type="text" required maxlength={MEAL_LIBRARY_LIMITS.nameChars} aria-label={m.field_name()} placeholder={m.recipe_name_placeholder()} bind:value={name} />
         <button class="button secondary" type="submit" disabled={busy || !ready}>{m.action_save()}</button>
       </form>
     {/if}

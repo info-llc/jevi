@@ -17,7 +17,7 @@ import {
   type Goal,
 } from '@jevi/contracts';
 
-export const VERSION = '26w53i';
+export const VERSION = '26w53j';
 export const APP_NAME = 'jevi';
 
 // cookies __Host-: solo https, path / y sin domain, así ningún subdominio hermano de *.mier.info las planta

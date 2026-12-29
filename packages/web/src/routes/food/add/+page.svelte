@@ -1,6 +1,6 @@
 <script lang="ts">
   // /food/add: un solo campo para buscar un alimento, teclear un código o escribir la comida entera, con el escáner y la
-  // foto al lado y describírselo a la ia; debajo, las comidas guardadas y lo que se suele tomar en esa comida, a un toque con la cantidad de la
+  // foto al lado y describírselo a la ia; debajo, las recetas y lo que se suele tomar en esa comida, a un toque con la cantidad de la
   // última vez. cada alta se queda aquí para seguir, con deshacer. las vistas son estados del historial: atrás vuelve
   import { onMount, untrack } from 'svelte';
   import { goto, pushState, replaceState } from '$app/navigation';
@@ -23,7 +23,7 @@
     type FoodSearchHit,
     type LoggedAmount,
     type MealItemInput,
-    type SavedMeal,
+    type Recipe,
     type UserFoodInput,
   } from '@jevi/contracts';
   import { m } from '$lib/paraglide/messages';
@@ -31,8 +31,8 @@
   import { canEstimate } from '$lib/agent';
   import { api, apiErrorCode, ApiError } from '$lib/api';
   import { HTTP_BAD_REQUEST, HTTP_TOO_MANY_REQUESTS } from '$lib/constants';
-  import { barcodeIn, readsAsMeal, savedMatching, type AddView } from '$lib/food-log';
-  import { dayHref, foodErrorText, grams as gramsLabel, integer, kcal, SLOT_LABELS, sourceText, today } from '$lib/nutrition';
+  import { barcodeIn, readsAsMeal, recentRecipes, type AddView } from '$lib/food-log';
+  import { dayHref, foodErrorText, grams as gramsLabel, integer, kcal, servingsText, SLOT_LABELS, sourceText, today } from '$lib/nutrition';
   import { RECIPES_PATH } from '$lib/paths';
   import { PHOTO_ACCEPT } from '$lib/runner';
   import { fuelLine } from '$lib/today';
@@ -43,19 +43,19 @@
   import MealText from '$lib/components/food/MealText.svelte';
   import NewFood, { type FoodSeed } from '$lib/components/food/NewFood.svelte';
   import QuickAdd from '$lib/components/food/QuickAdd.svelte';
-  import SavedMeals from '$lib/components/food/SavedMeals.svelte';
+  import RecipeRows from '$lib/components/food/RecipeRows.svelte';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
 
   const SEARCH_DEBOUNCE_MS = 200;
   const ADDED_MS = 1500;
-  const QUICK_SAVED_MEALS = 3;
+  const QUICK_RECIPES = 3;
   const SEPARATOR = ' · ';
   const dayFormat = new Intl.DateTimeFormat(getLocale(), { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 
   let slot = $state(untrack(() => data.slot));
-  let savedMeals = $state.raw(untrack(() => data.savedMeals));
+  let recipes = $state.raw(untrack(() => recentRecipes(data.recipes)));
   let query = $state('');
   let found = $state.raw<{ query: string; hits: FoodSearchHit[] } | null>(null);
   let input = $state<HTMLInputElement>();
@@ -78,11 +78,12 @@
   const view = $derived<AddView | 'search'>(page.state.addView === 'food' && !detail ? 'search' : (page.state.addView ?? (data.goal && agent ? 'estimate' : 'search')));
   // lo que se ve es de la última búsqueda respondida: todo cambia a la vez
   const ean = $derived(barcodeIn(found?.query ?? ''));
-  const meals = $derived(found ? (found.query ? savedMatching(savedMeals, found.query) : savedMeals.slice(0, QUICK_SAVED_MEALS)) : []);
+  // las que no salen ya entre lo reciente; al buscar, van con los demás alimentos
+  const quick = $derived(found && !found.query ? recipes.filter((recipe) => !found!.hits.some((hit) => hit.ref === recipe.ref)).slice(0, QUICK_RECIPES) : []);
   const left = $derived(day && data.date === today() ? fuelLine('kcal', day.totals, data.targets).left : null);
   const describe = (hit: FoodSearchHit): string =>
     hit.last
-      ? [gramsLabel(hit.last.grams), kcal((hit.per100.kcal * hit.last.grams) / GRAMS_PER_100), ...(hit.estimated ? [m.food_estimated()] : [])].join(SEPARATOR)
+      ? [hit.last.servings ? servingsText(hit.last.servings) : gramsLabel(hit.last.grams), kcal((hit.per100.kcal * hit.last.grams) / GRAMS_PER_100), ...(hit.estimated ? [m.food_estimated()] : [])].join(SEPARATOR)
       : `${kcal(hit.per100.kcal)} ${m.food_per_100()}${SEPARATOR}${sourceText(hit)}`;
 
   // con ratón o teclado, a escribir directamente; en un móvil el teclado taparía lo reciente
@@ -149,10 +150,10 @@
   const log = (items: MealItemInput[]) => task('registro', async () => register(await api.logMeal({ localDate: data.date, slot, items })));
 
   const saveItems = (name: string, items: MealItemInput[]) =>
-    task('comida guardada', async () => {
-      savedMeals = [await api.saveMeal({ name, slot, items }), ...savedMeals];
+    task('receta', async () => {
+      recipes = [await api.createRecipe({ name, servings: 1, items: items.map((item) => ('ref' in item ? { ref: item.ref, grams: item.grams } : { ...item, grams: null })) }), ...recipes];
       query = '';
-      notice = m.saved_meal_saved();
+      notice = m.recipe_saved();
       toSearch();
     });
 
@@ -174,6 +175,12 @@
   const show = (hit: FoodSearchHit) =>
     task('ficha', async () => {
       detail = { food: await api.food(hit.ref), last: hit.last };
+      open('food');
+    });
+
+  const showRecipe = (recipe: Recipe) =>
+    task('ficha', async () => {
+      detail = { food: await api.food(recipe.ref), last: { grams: recipe.servingG, basis: 'portion', servings: 1 } };
       open('food');
     });
 
@@ -229,8 +236,6 @@
     event.currentTarget.value = '';
     if (photo) open('estimate');
   }
-
-  const forget = (meal: SavedMeal) => (savedMeals = savedMeals.filter((other) => other.id !== meal.id));
 </script>
 
 <svelte:head><title>{m.food_add()} · {m.app_name()}</title></svelte:head>
@@ -289,13 +294,13 @@
     <button type="button" class="suggestion" onclick={() => open('estimate')}><Sparkles size={20} aria-hidden="true" /><strong>{m.estimate_title()}</strong></button>
   {/if}
 
-  {#if meals.length}
+  {#if quick.length}
     <section class="card list">
       <div class="card-head">
-        <h2>{m.saved_meals_title()}</h2>
-        {#if !found?.query}<button type="button" class="link" onclick={() => open('saved')}>{m.saved_meals_manage()}</button>{/if}
+        <h2>{m.recipes_title()}</h2>
+        <button type="button" class="link" onclick={() => open('recipes')}>{m.recipes_all()}</button>
       </div>
-      <SavedMeals {meals} date={data.date} {slot} onLogged={register} />
+      <RecipeRows recipes={quick} date={data.date} {slot} onLogged={register} onOpen={showRecipe} />
     </section>
   {/if}
 
@@ -347,10 +352,10 @@
       <button class="button secondary" type="submit" disabled={busy}>{m.barcode_lookup()}</button>
     </form>
   </section>
-{:else if view === 'saved'}
+{:else if view === 'recipes'}
   <section class="card list">
-    <h2>{m.saved_meals_title()}</h2>
-    <SavedMeals meals={savedMeals} date={data.date} {slot} onLogged={register} onDeleted={forget} />
+    <h2>{m.recipes_title()}</h2>
+    <RecipeRows {recipes} date={data.date} {slot} onLogged={register} onOpen={showRecipe} />
   </section>
 {:else if view === 'quick'}
   <QuickAdd name={text} {busy} onLog={(item) => log([item])} />

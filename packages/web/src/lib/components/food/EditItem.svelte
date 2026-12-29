@@ -1,6 +1,7 @@
 <script lang="ts">
   // corregir una línea registrada, en una hoja sobre el día: su cantidad (con las raciones del alimento, si sigue
-  // existiendo), la comida en la que va y quitarla. una alta a mano no tiene gramos: solo se mueve o se quita
+  // existiendo), la comida en la que va, quitarla y, si es de una receta que sigue existiendo, cambiarla por sus
+  // alimentos. una alta a mano no tiene gramos: solo se mueve o se quita
   import { onMount, untrack } from 'svelte';
   import X from '@lucide/svelte/icons/x';
   import { GRAMS_PER_100, MAX_ITEM_KCAL, MEAL_SLOTS, NUTRITION_ERRORS, scaleNutrients, type FoodDetail, type MealItemView, type MealSlot } from '@jevi/contracts';
@@ -38,6 +39,7 @@
       per100: scaleNutrients(item.nutrients, GRAMS_PER_100 / item.grams),
       portions: food?.portions ?? [],
       servingG: food?.servingG ?? null,
+      servingsOnly: food?.servingsOnly,
       atwater: null,
     },
   );
@@ -82,7 +84,7 @@
   <div class="sheet">
     <button type="button" class="button secondary icon close" aria-label={m.action_close()} onclick={() => dialog?.close()}><X size={20} aria-hidden="true" /></button>
     {#if logged}
-      <FoodPanel food={logged} last={{ grams: item.grams!, basis: item.basis }} {busy} submitLabel={m.action_save()} onSubmit={save}>{@render meal()}</FoodPanel>
+      <FoodPanel food={logged} last={{ grams: item.grams!, basis: item.basis, servings: item.servings }} {busy} submitLabel={m.action_save()} onSubmit={save}>{@render meal()}</FoodPanel>
     {:else}
       <div>
         <h2>{item.name}</h2>
@@ -92,7 +94,8 @@
       <button type="button" class="button" disabled={busy} onclick={() => save(null)}>{m.action_save()}</button>
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    <button type="button" class="link remove" disabled={busy} onclick={() => run('borrado', () => api.removeItem(item.id))}>{m.action_remove()}</button>
+    {#if item.servings && food}<button type="button" class="link center" disabled={busy} onclick={() => run('división', () => api.splitItem(item.id))}>{m.recipe_split()}</button>{/if}
+    <button type="button" class="link center remove" disabled={busy} onclick={() => run('borrado', () => api.removeItem(item.id))}>{m.action_remove()}</button>
   </div>
 </dialog>
 
@@ -126,8 +129,10 @@
     right: var(--sp-3);
     border-radius: 999px;
   }
-  .remove {
+  .center {
     justify-self: center;
+  }
+  .remove {
     color: var(--danger);
   }
   @media (min-width: 900px) {

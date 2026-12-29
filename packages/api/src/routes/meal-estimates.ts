@@ -1,5 +1,5 @@
 // estimar comidas con el agente del titular (/api/meal-estimates): las del día (estimando, propuestas, caducadas),
-// pedir una por texto, dictado o foto para registrarla o guardarla (comida, receta o alimentos), confirmar lo que se
+// pedir una por texto, dictado o foto para registrarla o guardarla (receta o alimentos), confirmar lo que se
 // queda o descartarla. todo bajo el consentimiento de salud; pedir, además, bajo el de ia y con un runner confirmado. la foto
 // llega en multipart con su propio tope de cuerpo, tras la sesión (el de 1 MiB de /api la exime), y antes de leerlo
 // se miran lo barato (runner y consentimiento) y el tope de subidas del titular

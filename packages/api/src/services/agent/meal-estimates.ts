@@ -1,4 +1,4 @@
-// estimar una comida con el agente del titular, para registrarla o para guardarla (goal: comida, receta o alimentos): la
+// estimar una comida con el agente del titular, para registrarla o para guardarla (goal: receta o alimentos): la
 // estimación y su run de clase meal nacen juntos (sin runner
 // confirmado o sin consentimiento de ia, ninguno). con foto, la foto se prepara (@platform/media) y se
 // guarda antes que el run, que exige adjuntos (tras la espera se mira otra vez que todo siga en pie). la propuesta
@@ -41,7 +41,6 @@ import {
 import { countUserFoods, createUserFood, DuplicateEanError } from '../../queries/user-foods.js';
 import { logMeal, type MealLogContext, type MealLogError } from '../meals.js';
 import { saveRecipe, type RecipeError } from '../recipes.js';
-import { saveMeal, type SavedMealError } from '../saved-meals.js';
 import type { MealEstimateRow } from '../../db/schema.js';
 import { AGENT_KIND } from '../../constants.js';
 import { agentHost, type AgentHost, type AgentRun } from './host.js';
@@ -148,7 +147,7 @@ export async function requestMealEstimate(userId: number, request: MealEstimateI
 
 export const listDayEstimates = (userId: number, localDate: string): MealEstimateView[] => listMealEstimates(userId, localDate, VISIBLE).map(mealEstimateView);
 
-export type ConfirmError = 'not_found' | 'closed' | 'invalid' | 'duplicate_ean' | MealLogError | RecipeError | SavedMealError;
+export type ConfirmError = 'not_found' | 'closed' | 'invalid' | 'duplicate_ean' | MealLogError | RecipeError;
 
 // lanzado dentro de la transacción de confirmar: deshace los alimentos ya creados
 class ConfirmRejected extends Error {
@@ -172,8 +171,8 @@ function foodsToCreate(goal: MealEstimateGoal, proposal: MealProposal, { items, 
   const reviewed = foods.map((food) => food.index);
   if (!unique(lines) || !unique(reviewed) || lines.some((index) => !proposal.items[index]) || reviewed.some((index) => !proposal.foods[index])) return null;
   if (goal === 'food') return lines.length || !reviewed.length ? null : reviewed;
-  if (!lines.length || (goal !== 'log' && !name)) return null;
-  if (goal === 'recipe' && (!servings || items.some((item) => item.grams < MEAL_LIBRARY_LIMITS.minGrams))) return null;
+  if (!lines.length) return null;
+  if (goal === 'recipe' && (!name || !servings || items.some((item) => item.grams < MEAL_LIBRARY_LIMITS.minGrams))) return null;
   const needed = [...new Set(lines.map((index) => newFoodIndex(proposal.items[index]!.ref)))].filter((index) => index !== null);
   return needed.every((index) => reviewed.includes(index)) ? needed : null;
 }
@@ -202,7 +201,6 @@ export function confirmMealEstimateItems(userId: number, id: number, body: MealE
       return { ref: food === null ? (ref as FoodRef) : created.get(food)!, grams, basis: basis === 'portion' ? ('portion' as const) : ('grams' as const) };
     });
     if (goal === 'log') return accept(logMeal(userId, { localDate, slot, items }, context)).id;
-    if (goal === 'meal') accept(saveMeal(userId, { name: body.name!, slot, items }, context.locale));
     if (goal === 'recipe') accept(saveRecipe(userId, null, { name: body.name!, servings: body.servings!, cookedWeightG: body.cookedWeightG, items: items.map(({ ref, grams }) => ({ ref, grams })) }, context.locale));
     return null;
   };

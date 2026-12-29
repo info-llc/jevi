@@ -17,9 +17,13 @@ import {
   type MealItemView,
   type Nutrients,
 } from '@jevi/contracts';
-import { createMeal, getDayCompleteness, listDayMeals, type NewMealItem } from '../queries/meals.js';
+import { createMeal, getDayCompleteness, getMealItem, listDayMeals, replaceMealItem, type NewMealItem } from '../queries/meals.js';
+import { touchRecipes } from '../queries/recipes.js';
 import { getFood } from './foods.js';
+import { recipeServings } from './recipes.js';
 import type { MealItemRow } from '../db/schema.js';
+
+const RECIPE_SOURCE = 'recipe';
 
 export type MealLogError = 'unknown_food' | 'too_much_energy';
 const finite = (nutrients: Nutrients): boolean => Object.values(nutrients).every((value) => value === null || Number.isFinite(value));
@@ -39,7 +43,7 @@ export function resolveItems(userId: number, inputs: readonly MealItemInput[], l
   const items = inputs.map((input): NewMealItem | null => {
     if (!('ref' in input)) return { foodRef: null, source: MANUAL_SOURCE, name: input.name, brand: null, grams: null, basis: 'manual', nutrients: input.nutrients };
     const food = getFood(userId, input.ref, locale);
-    return food && { foodRef: food.ref, source: food.source, name: food.name, brand: food.brand, grams: input.grams, basis: input.basis, nutrients: scaleNutrients(food.per100, input.grams / GRAMS_PER_100) };
+    return food && { foodRef: food.ref, source: food.source, name: food.name, brand: food.brand, grams: input.grams, basis: input.basis, nutrients: scaleNutrients(food.per100, input.grams / GRAMS_PER_100), servings: food.source === RECIPE_SOURCE && food.servingG ? input.grams / food.servingG : null };
   });
   if (items.some((item) => item === null)) return { error: 'unknown_food' };
   const resolved = items as NewMealItem[];
@@ -50,11 +54,21 @@ export function resolveItems(userId: number, inputs: readonly MealItemInput[], l
 export function logMeal(userId: number, request: MealCreateRequest, context: MealLogContext): LogMealResult {
   const items = resolveItems(userId, request.items, context.locale);
   if ('error' in items) return items;
-  return { id: createMeal(userId, { localDate: request.localDate, slot: request.slot, eatenAt: eatenAtFor(request.localDate, context) }, items) };
+  const id = createMeal(userId, { localDate: request.localDate, slot: request.slot, eatenAt: eatenAtFor(request.localDate, context) }, items);
+  const recipes = items.flatMap((item) => (item.source === RECIPE_SOURCE ? [Number(parseFoodRef(item.foodRef!)!.id)] : []));
+  touchRecipes(userId, recipes, new Date(context.now));
+  return { id };
 }
 
-// también las de una comida guardada (saved_meal_item: mismas columnas salvo la comida)
-export const mealItemView = (item: Omit<MealItemRow, 'mealId'>): MealItemView => ({
+/** cambia una línea de receta por sus ingredientes, según las raciones que eran y la receta de hoy; false si la línea no
+ *  es de una receta del titular que siga existiendo */
+export function splitMealItem(userId: number, id: number): boolean {
+  const item = getMealItem(userId, id);
+  const parts = item?.servings ? recipeServings(userId, item.foodRef, item.servings) : null;
+  return !!parts && replaceMealItem(userId, id, parts.map((part) => ({ ...part, basis: part.grams === null ? 'manual' : 'grams' })));
+}
+
+export const mealItemView = (item: MealItemRow): MealItemView => ({
   id: item.id,
   ref: item.foodRef && parseFoodRef(item.foodRef) ? (item.foodRef as MealItemView['ref']) : null,
   source: item.source,
@@ -62,6 +76,7 @@ export const mealItemView = (item: Omit<MealItemRow, 'mealId'>): MealItemView =>
   brand: item.brand,
   grams: item.grams,
   basis: item.basis,
+  servings: item.servings,
   nutrients: pickNutrients(item),
 });
 
