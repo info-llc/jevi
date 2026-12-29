@@ -2,7 +2,7 @@
 // alimento
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { barcodeIn, gramsOf, openingMeasure, readsAsMeal, savedMatching, stepped } from './lib/food-log.ts';
+import { barcodeIn, gramsOf, openingMeasure, readsAsMeal, recentRecipes, stepped } from './lib/food-log.ts';
 
 const EGG = { label: '1 huevo', grams: 60 };
 const TUB = { label: '1 ración', grams: 125 };
@@ -20,10 +20,10 @@ test('un ean o upc tecleado, con o sin espacios', () => {
 });
 
 test('un alimento se abre con lo último registrado: en raciones si salió de una', () => {
-  assert.deepEqual(openingMeasure({ grams: 120, basis: 'portion' }, [EGG], null), { portion: EGG, quantity: 2 });
-  assert.deepEqual(openingMeasure({ grams: 120, basis: 'grams' }, [EGG], null), { portion: null, quantity: 120 });
-  assert.deepEqual(openingMeasure({ grams: 100, basis: 'portion' }, [EGG], null), { portion: null, quantity: 100 }, 'no son raciones enteras ni medias');
-  assert.deepEqual(openingMeasure({ grams: 5, basis: 'portion' }, [EGG], null), { portion: null, quantity: 5 });
+  assert.deepEqual(openingMeasure({ grams: 120, basis: 'portion', servings: null }, [EGG], null), { portion: EGG, quantity: 2 });
+  assert.deepEqual(openingMeasure({ grams: 120, basis: 'grams', servings: null }, [EGG], null), { portion: null, quantity: 120 });
+  assert.deepEqual(openingMeasure({ grams: 100, basis: 'portion', servings: null }, [EGG], null), { portion: null, quantity: 100 }, 'no son raciones enteras ni medias');
+  assert.deepEqual(openingMeasure({ grams: 5, basis: 'portion', servings: null }, [EGG], null), { portion: null, quantity: 5 });
   assert.deepEqual(openingMeasure(null, [EGG, TUB], TUB), { portion: TUB, quantity: 1 });
   assert.deepEqual(openingMeasure(null, [EGG], null), { portion: null, quantity: 100 });
 });
@@ -35,8 +35,13 @@ test('pasos de 10 g o de media ración, sin llegar a cero', () => {
   assert.equal(gramsOf(12.34, null), 12.34);
 });
 
-test('comidas guardadas por nombre, sin tildes', () => {
-  const meals = [{ name: 'Desayuno rápido' }, { name: 'Cena' }];
-  assert.deepEqual(savedMatching(meals, 'rapido des').map((meal) => meal.name), ['Desayuno rápido']);
-  assert.equal(savedMatching(meals, '').length, 2);
+test('una receta sin peso conocido se abre siempre por raciones', () => {
+  const serving = { label: '1 ración', grams: 83 };
+  assert.deepEqual(openingMeasure(null, [serving], serving, true), { portion: serving, quantity: 1 });
+  assert.deepEqual(openingMeasure({ grams: 27.4, basis: 'grams', servings: 0.33 }, [serving], serving, true), { portion: serving, quantity: 0.33 });
+});
+
+test('las recetas, de la usada o guardada hace menos a la de hace más', () => {
+  const recipes = [{ id: 1, lastUsedAt: null, updatedAt: 5 }, { id: 2, lastUsedAt: 9, updatedAt: 1 }, { id: 3, lastUsedAt: 3, updatedAt: 8 }];
+  assert.deepEqual(recentRecipes(recipes).map((recipe) => recipe.id), [2, 1, 3]);
 });

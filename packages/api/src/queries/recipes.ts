@@ -1,7 +1,7 @@
 // recetas del titular con sus ingredientes (la foto de nutrientes de cada línea al guardarla). la búsqueda es un like
 // sin acentos por término y el nombre exacto va por índice (name_key), como en los alimentos propios
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
-import type { FoodRef, FoodSource, Nutrients } from '@jevi/contracts';
+import type { FoodRef, ItemSource, Nutrients } from '@jevi/contracts';
 import { aliasKey } from '@jevi/foods/schema';
 import { getDb } from '../db/connection.js';
 import { recipe, recipeItem, type RecipeItemRow, type RecipeRow } from '../db/schema.js';
@@ -13,11 +13,12 @@ export interface NewRecipe {
 }
 
 export interface NewRecipeItem {
-  foodRef: FoodRef;
-  source: FoodSource;
+  foodRef: FoodRef | null;
+  source: ItemSource;
   name: string;
   brand: string | null;
-  grams: number;
+  // null: sin peso conocido (kcal tecleadas)
+  grams: number | null;
   nutrients: Nutrients;
 }
 
@@ -108,6 +109,16 @@ export const updateRecipe = (userId: number, id: number, input: NewRecipe, items
     insertItems(userId, tx, id, items);
     return true;
   });
+
+// las que se acaban de registrar
+export const touchRecipes = (userId: number, ids: readonly number[], at: Date): void => {
+  if (ids.length)
+    getDb()
+      .update(recipe)
+      .set({ lastUsedAt: at })
+      .where(and(eq(recipe.userId, userId), inArray(recipe.id, [...ids])))
+      .run();
+};
 
 // sus ingredientes caen en cascada; lo ya registrado con ella guarda su foto
 export const deleteRecipe = (userId: number, id: number): boolean =>

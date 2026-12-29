@@ -1,5 +1,5 @@
 // purga de lo registrado a mano con el consentimiento de salud: comidas y sus líneas, estado de los días, alimentos
-// propios, recetas y comidas guardadas, escaneos vistos, pesos y el perfil corporal (columnas de users), y lo que los
+// propios, recetas, escaneos vistos, pesos y el perfil corporal (columnas de users), y lo que los
 // agentes generaron con ellos (estimaciones con su foto, alimentos vistos, respuestas, los runs del kit, cuyo input,
 // resultado y feed los llevan, las revisiones semanales con sus propuestas y las evaluaciones de entrenos), y el objetivo con los objetivos propios.
 // va tras purgeHevyData en la misma transacción (los pesos de hevy ya no están: borra los que queden, de cualquier
@@ -20,8 +20,6 @@ import {
   recipe,
   recipeItem,
   rhRun,
-  savedMeal,
-  savedMealItem,
   userFood,
   userGoal,
   users,
@@ -60,8 +58,6 @@ export const purgeHealthData = (userId: number, at = new Date()): AuditCounts =>
       goals: tx.delete(userGoal).where(eq(userGoal.userId, userId)).run().changes,
       mealItems: tx.delete(mealItem).where(eq(mealItem.userId, userId)).run().changes,
       meals: tx.delete(meal).where(eq(meal.userId, userId)).run().changes,
-      savedMealItems: tx.delete(savedMealItem).where(eq(savedMealItem.userId, userId)).run().changes,
-      savedMeals: tx.delete(savedMeal).where(eq(savedMeal.userId, userId)).run().changes,
       recipeItems: tx.delete(recipeItem).where(eq(recipeItem.userId, userId)).run().changes,
       recipes: tx.delete(recipe).where(eq(recipe.userId, userId)).run().changes,
       dayLogs: tx.delete(dayLog).where(eq(dayLog.userId, userId)).run().changes,

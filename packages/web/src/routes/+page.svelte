@@ -1,5 +1,5 @@
 <script lang="ts">
-  // hoy: lo que queda de energía y macros, la semana de entreno, el foco de la última revisión, la próxima sesión, el peso y las comidas guardadas más
+  // hoy: lo que queda de energía y macros, la semana de entreno, el foco de la última revisión, la próxima sesión, el peso y las recetas más
   // usadas a un toque; sin consentimiento de salud, el que lo pide
   import { invalidate } from '$app/navigation';
   import { addDays, localDate } from '@jevi/contracts';
@@ -13,14 +13,14 @@
   import TrainingCard from '$lib/components/today/TrainingCard.svelte';
   import NextSession from '$lib/components/training/NextSession.svelte';
   import ReviewFocus from '$lib/components/metrics/ReviewFocus.svelte';
-  import SavedMeals from '$lib/components/food/SavedMeals.svelte';
+  import RecipeRows from '$lib/components/food/RecipeRows.svelte';
   import WeightCard from '$lib/components/WeightCard.svelte';
   import HealthConsent from '$lib/components/HealthConsent.svelte';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
 
-  const QUICK_SAVED_MEALS = 3;
+  const QUICK_RECIPES = 3;
   const WEEK = [0, 1, 2, 3, 4, 5, 6];
   const dayFormat = new Intl.DateTimeFormat(getLocale(), { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 
@@ -55,10 +55,10 @@
       {#if data.next || (data.routines.length && !data.readonly)}<NextSession next={data.next} routines={data.routines} proposals={data.proposals} readonly={data.readonly} />{/if}
       {#if !data.next && days}<NextLoads ready={readyToRaise(fields?.advice.map((f) => f.value) ?? [])} />{/if}
       <WeightCard entries={data.weights} trend={fields?.weight?.value ?? null} slope={fields?.weightSlope?.value ?? null} readonly={data.readonly} />
-      {#if data.savedMeals.length && !data.readonly}
+      {#if data.recipes.length && !data.readonly}
         <section class="card">
-          <h2>{m.saved_meals_title()}</h2>
-          <SavedMeals meals={data.savedMeals.slice(0, QUICK_SAVED_MEALS)} date={data.day.date} onLogged={() => invalidate(DAY_DEPENDENCY)} />
+          <h2>{m.recipes_title()}</h2>
+          <RecipeRows recipes={data.recipes.slice(0, QUICK_RECIPES)} date={data.day.date} onLogged={() => invalidate(DAY_DEPENDENCY)} />
         </section>
       {/if}
     </div>

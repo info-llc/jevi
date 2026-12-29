@@ -4,7 +4,7 @@
   // solo se ven
   import { invalidate } from '$app/navigation';
   import Sparkles from '@lucide/svelte/icons/sparkles';
-  import type { AgentError, MealEstimateConfirm, MealEstimateGoal, MealEstimateView } from '@jevi/contracts';
+  import type { AgentError, MealEstimateConfirm, MealEstimateView } from '@jevi/contracts';
   import { m } from '$lib/paraglide/messages';
   import { api, apiErrorCode } from '$lib/api';
   import { AGENT_ERROR_TEXT, AGENT_POLL_MS, GOAL_TEXT } from '$lib/agent';
@@ -12,7 +12,7 @@
   import { DAY_DEPENDENCY } from '$lib/paths';
   import ProposalCard from './ProposalCard.svelte';
 
-  let { estimates, readonly, onSaved }: { estimates: MealEstimateView[]; readonly: boolean; onSaved: (goal: MealEstimateGoal) => void } = $props();
+  let { estimates, readonly, onSaved }: { estimates: MealEstimateView[]; readonly: boolean; onSaved: () => void } = $props();
 
   const SEPARATOR = ' · ';
 
@@ -44,7 +44,7 @@
   const confirm = (estimate: MealEstimateView, body: MealEstimateConfirm) =>
     run('confirmación', async () => {
       await api.confirmMealEstimate(estimate.id, body);
-      if (estimate.goal !== 'log') onSaved(estimate.goal);
+      if (estimate.goal !== 'log') onSaved();
     });
 </script>
 

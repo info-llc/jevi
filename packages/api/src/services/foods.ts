@@ -7,6 +7,7 @@ import {
   atwaterCheck,
   foodRef,
   GRAMS_PER_100,
+  isWeighed,
   parseFoodRef,
   pickNutrients,
   recipeNutrition,
@@ -16,6 +17,7 @@ import {
   type FoodHit,
   type FoodRef,
   type FoodSearchHit,
+  type LoggedAmount,
   type Locale,
   type MealSlot,
   type UserFood,
@@ -43,13 +45,13 @@ export const userFoodView = (row: UserFoodRow): UserFood => ({
 const userHit = (row: UserFoodRow): FoodHit => ({ ref: foodRef('user', row.id), source: 'user', name: row.name, brand: row.brand, per100: pickNutrients(row), ...(row.estimated && { estimated: true }) });
 
 // una receta como alimento: sus nutrientes por 100 g y su ración salen de la foto de sus ingredientes
-function recipeFood({ recipe, items }: RecipeWithItems): { hit: FoodHit; servingG: number } {
+function recipeFood({ recipe, items }: RecipeWithItems): { hit: FoodHit; servingG: number; weighed: boolean } {
   const { per100, servingG } = recipeNutrition(
     items.map((item) => ({ grams: item.grams, nutrients: pickNutrients(item) })),
     recipe.servings,
     recipe.cookedWeightG,
   );
-  return { hit: { ref: foodRef('recipe', recipe.id), source: 'recipe', name: recipe.name, brand: null, per100 }, servingG };
+  return { hit: { ref: foodRef('recipe', recipe.id), source: 'recipe', name: recipe.name, brand: null, per100 }, servingG, weighed: isWeighed(items, recipe.cookedWeightG) };
 }
 
 const referenceHit = (food: ReferenceFood, locale: Locale): FoodHit => ({
@@ -101,15 +103,27 @@ export function searchFoods(userId: number, query: string, locale: Locale, limit
   return hits.filter((hit, i) => hits.findIndex((other) => other.ref === hit.ref) === i).slice(0, limit);
 }
 
+// una receta se repite por raciones, con la de hoy: las de la última vez o, sin registrar aún, una. null si ya no existe
+function recipeHit(userId: number, ref: FoodRef, last: LoggedAmount | null): FoodSearchHit | null {
+  const row = getRecipe(userId, Number(parseFoodRef(ref)!.id));
+  if (!row) return null;
+  const { hit, servingG } = recipeFood(row);
+  const servings = last ? (last.servings ?? last.grams / servingG) : 1;
+  return { ...hit, last: { grams: servings * servingG, basis: 'portion', servings } };
+}
+
 /** la búsqueda para registrar en una comida: cada alimento con lo que el titular registró de él la última vez; sin
  *  consulta, primero lo que suele tomar en ella, con los gramos de entonces */
 export function searchFoodsToLog(userId: number, query: string, locale: Locale, limit: number, slot?: MealSlot): FoodSearchHit[] {
   if (slot && !searchTerms(query).length) {
-    return listRecentFoodsFor(userId, slot, limit).map((item) => ({ ...loggedHit(item), last: { grams: item.grams!, basis: item.basis } }));
+    return listRecentFoodsFor(userId, slot, limit).flatMap((item) => {
+      const last = { grams: item.grams!, basis: item.basis, servings: item.servings };
+      return item.source === 'recipe' ? (recipeHit(userId, item.foodRef as FoodRef, last) ?? []) : { ...loggedHit(item), last };
+    });
   }
   const hits = searchFoods(userId, query, locale, limit);
   const last = lastAmounts(userId, hits.map((hit) => hit.ref));
-  return hits.map((hit) => ({ ...hit, last: last.get(hit.ref) ?? null }));
+  return hits.flatMap((hit) => (hit.source === 'recipe' ? (recipeHit(userId, hit.ref, last.get(hit.ref) ?? null) ?? []) : { ...hit, last: last.get(hit.ref) ?? null }));
 }
 
 /** el alimento cuyo nombre es exactamente lo tecleado (en cualquier orden, sin acentos ni palabras vacías): uno
@@ -136,8 +150,8 @@ export function getFood(userId: number, ref: FoodRef, locale: Locale): FoodDetai
   if (parsed.source === 'recipe') {
     const row = getRecipe(userId, Number(parsed.id));
     if (!row) return null;
-    const { hit, servingG } = recipeFood(row);
-    return detailOf(hit, { portions: [], servingG, ean: null });
+    const { hit, servingG, weighed } = recipeFood(row);
+    return { ...detailOf(hit, { portions: [], servingG, ean: null }), ...(!weighed && { servingsOnly: true }) };
   }
   // un producto de off solo si el titular lo vio o lo registró: si no, igual que uno que no existe
   if (parsed.source === 'off') {

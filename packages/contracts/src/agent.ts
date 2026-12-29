@@ -18,8 +18,9 @@ export type MealInputKind = (typeof MEAL_INPUT_KINDS)[number];
 export const MEAL_TEXT_INPUT_KINDS = ['text', 'voice'] as const satisfies readonly MealInputKind[];
 export const MEAL_INPUT_MAX_CHARS = 500;
 
-// para qué se describe: registrarla en el día, o guardar una comida, una receta o unos alimentos para otras veces
-export const MEAL_ESTIMATE_GOALS = ['log', 'meal', 'recipe', 'food'] as const;
+// para qué se describe: registrarla en el día, o guardar una receta (un plato o una comida que se repite) o unos
+// alimentos para otras veces
+export const MEAL_ESTIMATE_GOALS = ['log', 'recipe', 'food'] as const;
 export type MealEstimateGoal = (typeof MEAL_ESTIMATE_GOALS)[number];
 
 // de dónde salen los nutrientes de un alimento que no estaba en ninguna base: leídos en su etiqueta, dichos por el
@@ -90,7 +91,7 @@ export interface MealProposal {
   question: string | null;
   warnings: MealProposalWarning[];
   foods: ProposedFood[];
-  // el nombre de la comida o la receta que se guardaría; de una receta, además, sus raciones y el peso cocinado si se dijo
+  // de la receta que se guardaría: su nombre, sus raciones y el peso cocinado si se dijo
   name: string | null;
   servings: number | null;
   cookedWeightG: number | null;
