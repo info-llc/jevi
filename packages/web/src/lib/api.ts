@@ -15,6 +15,8 @@ import type {
   ConsentTextKind,
   ConsentTextResponse,
   ConsentWithdrawRequest,
+  CycleRequest,
+  CyclesResponse,
   DemoStatusResponse,
   DayCompleteness,
   DayLogResponse,
@@ -156,6 +158,12 @@ export const api = {
   applyProgram: (id: number, decision: ProgramDecision) => post<ProgramView>(`/api/program/${id}/apply`, decision),
   discardProgram: (id: number, decision: ProgramDecision) => post<void>(`/api/program/${id}/discard`, decision),
   reportProgram: (id: number) => post<void>(`/api/program/${id}/report`, {}),
+  // cada escritura devuelve cómo quedan; crear uno lo sigue
+  cycles: () => get<CyclesResponse>('/api/cycles'),
+  createCycle: (cycle: CycleRequest) => post<CyclesResponse>('/api/cycles', cycle),
+  updateCycle: (id: number, cycle: CycleRequest) => put<CyclesResponse>(`/api/cycles/${id}`, cycle),
+  deleteCycle: (id: number) => del<CyclesResponse>(`/api/cycles/${id}`),
+  followCycle: (id: number | null) => put<CyclesResponse>('/api/cycles/active', { id }),
   routineProposals: () => get<RoutineProposalsResponse>('/api/routines/proposals'),
   // aplicar la escribe en hevy; la versión vista: si cambió, 409
   applyRoutineProposals: (proposals: { id: number; updatedAt: number }[]) => post<RoutineProposalsResponse>('/api/routines/proposals/apply', { proposals }),

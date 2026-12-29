@@ -18,7 +18,8 @@
   const DATE = new Intl.DateTimeFormat(getLocale(), { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
   const AUTO = '';
   const title = $derived(next?.title ?? m.next_choose());
-  const detail = $derived(next?.lastDate ? m.next_last({ date: DATE.format(Date.parse(`${next.lastDate}T00:00:00Z`)) }) : next?.program ? m.next_program({ program: next.program }) : null);
+  const last = $derived(next?.lastDate ? m.next_last({ date: DATE.format(Date.parse(`${next.lastDate}T00:00:00Z`)) }) : null);
+  const detail = $derived(next?.cycle ? (last ? `${next.cycle} · ${last}` : m.next_program({ program: next.cycle })) : last);
   let select = $state<HTMLSelectElement>();
   let saving = $state(false);
   let error = $state<string | null>(null);

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // /training/program: pedir un programa al agente del titular, seguir cómo lo hace, verlo y crearlo en hevy (rutinas
+  // /training/program: el ciclo que sigue y los demás, y los programas: pedir un programa al agente del titular, seguir cómo lo hace, verlo y crearlo en hevy (rutinas
   // nuevas en su carpeta) o descartarlo; con uno en marcha, sus días y en qué semana va. mientras su ordenador trabaja,
   // el estado se sondea cada vez más despacio
   import { untrack } from 'svelte';
@@ -11,6 +11,7 @@
   import { ROUTINE_ERROR_TEXT } from '$lib/routines';
   import AgentQuestion from '$lib/components/AgentQuestion.svelte';
   import HealthConsent from '$lib/components/HealthConsent.svelte';
+  import Cycles from '$lib/components/program/Cycles.svelte';
   import ProgramForm from '$lib/components/program/ProgramForm.svelte';
   import ProgramPlan from '$lib/components/program/ProgramPlan.svelte';
   import RunFeed from '$lib/components/RunFeed.svelte';
@@ -72,6 +73,7 @@
   <p>{m.health_consent_needed()}</p>
   <HealthConsent readonly={data.readonly} />
 {:else}
+  {#if data.cycles}{#key data.cycles}<Cycles initial={data.cycles} readonly={data.readonly} onchange={refresh} />{/key}{/if}
   {#if status.blocked && !shown}
     <section class="card">
       <h2>{m.program_form_title()}</h2>

@@ -16,6 +16,7 @@ import {
   HEVY_CONNECTION_STATUSES,
   ITEM_SOURCES,
   LOCALES,
+  MEAL_ESTIMATE_GOALS,
   MEAL_ESTIMATE_STATUSES,
   MEAL_INPUT_KINDS,
   MEAL_ITEM_BASES,
@@ -288,6 +289,8 @@ export const userFood = sqliteTable(
     ean: text('ean'),
     servingG: real('serving_g'),
     ...nutrientColumns(),
+    // sus nutrientes los estimó la ia (ni etiqueta ni dichos por el titular); editarlo a mano quita la marca
+    estimated: integer('estimated', { mode: 'boolean' }).notNull().default(false),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
   },
@@ -468,6 +471,8 @@ export const mealEstimate = sqliteTable(
     userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     localDate: text('local_date').notNull(),
     slot: text('slot', { enum: MEAL_SLOTS }).notNull(),
+    // registrarla en su día o guardarla en la biblioteca (comida, receta o alimentos)
+    goal: text('goal', { enum: MEAL_ESTIMATE_GOALS }).notNull().default('log'),
     input: text('input', { enum: MEAL_INPUT_KINDS }).notNull(),
     // lo que escribió o dictó el titular, recortado y sin caracteres de control
     inputText: text('input_text'),
@@ -480,7 +485,7 @@ export const mealEstimate = sqliteTable(
     proposal: text('proposal', { mode: 'json' }).$type<MealProposal>(),
     aiModel: text('ai_model'),
     aiProvider: text('ai_provider'),
-    // la comida que salió al confirmar
+    // la comida registrada al confirmar (nada si se guardó en la biblioteca)
     mealId: integer('meal_id').references(() => meal.id, { onDelete: 'set null' }),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
@@ -591,6 +596,15 @@ export interface WeekWorkoutFeedback extends WorkoutFeedback {
   workout: string;
 }
 
+// el ciclo que seguía el titular, tal como lo recibió el agente (de hevy: solo tras su puerta): contexto, no evidencia
+export interface LoopSent {
+  name: string;
+  since: string;
+  routines: { id: string; title: string }[];
+  // lo que hizo las últimas semanas, con la rutina de la que salió
+  sessions: { date: string; routine: string | null }[];
+}
+
 // lo que recibió el agente con get_metrics_bundle: el bundle tras la puerta de hevy, el objetivo y los objetivos propios
 // (si la puerta los deja). el lint compara la evaluación con esto, no con un bundle recalculado
 export interface WeeklySent {
@@ -599,6 +613,7 @@ export interface WeeklySent {
   userTargets: UserTargets | null;
   // lo que opinó el titular de los entrenos de la semana
   feedback?: WeekWorkoutFeedback[];
+  loop?: LoopSent;
   // lo que además leyó de un ejercicio o de una rutina: también se puede citar
   read?: Record<string, unknown>;
 }
@@ -659,6 +674,7 @@ export interface WorkoutSent {
   bundle: WorkoutBundle;
   // lo que opinó el titular, si dijo algo
   feedback?: WorkoutFeedback;
+  loop?: LoopSent;
   read?: Record<string, unknown>;
 }
 
@@ -747,6 +763,26 @@ export const trainingProgram = sqliteTable(
   (t) => [index('idx_training_program_user').on(t.userId, t.createdAt)],
 );
 
+// un ciclo de entreno: rutinas de hevy en el orden en que el titular las hace (una puede repetirse). lo monta él o llega
+// de un programa creado en hevy. como mucho uno activo: de él salen la próxima sesión y los cambios de rutina. sin las
+// rutinas de hevy no dice nada: se va con ellas
+export const trainingCycle = sqliteTable(
+  'training_cycle',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    routineIds: text('routine_ids', { mode: 'json' }).$type<string[]>().notNull(),
+    programId: integer('program_id').references(() => trainingProgram.id, { onDelete: 'set null' }),
+    // desde cuándo lo sigue; null, no es el activo
+    activeSince: integer('active_since', { mode: 'timestamp_ms' }),
+    hevyDerived: hevyDerived(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (t) => [index('idx_training_cycle_user').on(t.userId, t.createdAt), uniqueIndex('uq_training_cycle_active').on(t.userId).where(sql`active_since is not null`), index('idx_training_cycle_program').on(t.programId)],
+);
+
 // ---------- escritura de rutinas (j6a) ----------
 // un cambio propuesto sobre un ejercicio de una rutina de hevy: de la doble progresión (code) o de una propuesta semanal
 // confirmada (agent). basis la identifica con la rutina y el ejercicio: el último entreno de la evidencia o la propuesta
@@ -811,3 +847,4 @@ export type WeeklyProposalRow = typeof weeklyProposal.$inferSelect;
 export type RoutineProposalRow = typeof routineProposal.$inferSelect;
 export type WorkoutEvaluationRow = typeof workoutEvaluation.$inferSelect;
 export type TrainingProgramRow = typeof trainingProgram.$inferSelect;
+export type TrainingCycleRow = typeof trainingCycle.$inferSelect;

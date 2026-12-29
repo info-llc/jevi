@@ -1,13 +1,13 @@
-// comidas guardadas: copian las líneas de un día y momento con su foto de nutrientes y se vuelven a registrar tal
-// cual (editar luego un alimento no las cambia, como no cambia lo ya registrado)
-import { MEAL_LIBRARY_LIMITS, pickNutrients, sumNutrients, type FoodRef, type SavedMeal, type SavedMealCreateRequest, type SavedMealLogRequest } from '@jevi/contracts';
+// comidas guardadas: copian las líneas de un día y momento (o unas que no se registran) con su foto de nutrientes y se
+// vuelven a registrar tal cual (editar luego un alimento no las cambia, como no cambia lo ya registrado)
+import { MEAL_LIBRARY_LIMITS, pickNutrients, sumNutrients, type FoodRef, type Locale, type MealSlot, type SavedMeal, type SavedMealCreateRequest, type SavedMealLogRequest } from '@jevi/contracts';
 import { createMeal, listDayMeals, type NewMealItem } from '../queries/meals.js';
 import { countSavedMeals, createSavedMeal, getSavedMeal, touchSavedMeal, type SavedMealWithItems } from '../queries/saved-meals.js';
-import { eatenAtFor, mealItemView, type MealLogContext } from './meals.js';
+import { eatenAtFor, mealItemView, resolveItems, type MealLogContext, type MealLogError } from './meals.js';
 import type { MealItemRow } from '../db/schema.js';
 import { MAX_MEAL_ITEMS } from '../constants.js';
 
-export type SavedMealError = 'not_found' | 'library_full' | 'too_many_items';
+export type SavedMealError = 'not_found' | 'library_full' | 'too_many_items' | MealLogError;
 
 const copyOf = (item: Omit<MealItemRow, 'id' | 'mealId' | 'userId'>): NewMealItem => ({
   foodRef: item.foodRef as FoodRef | null,
@@ -24,16 +24,20 @@ export function savedMealView({ meal, items }: SavedMealWithItems): SavedMeal {
   return { id: meal.id, name: meal.name, slot: meal.slot, items: views, totals: sumNutrients(views.map((item) => item.nutrients)), lastUsedAt: meal.lastUsedAt?.getTime() ?? null };
 }
 
-/** guarda lo registrado ese día en ese momento; not_found si no hay nada y too_many_items si no cabe en una comida
- *  (varias comidas en el mismo momento): nunca se guarda solo una parte */
-export function saveMeal(userId: number, request: SavedMealCreateRequest): SavedMeal | { error: SavedMealError } {
+const loggedItems = (userId: number, localDate: string, slot: MealSlot): NewMealItem[] =>
+  listDayMeals(userId, localDate)
+    .filter((meal) => meal.slot === slot)
+    .flatMap((meal) => meal.items.map(copyOf));
+
+/** guarda lo registrado ese día en ese momento, o las líneas que lleve; not_found si no hay nada y too_many_items si
+ *  no cabe en una comida (varias comidas en el mismo momento): nunca se guarda solo una parte */
+export function saveMeal(userId: number, request: SavedMealCreateRequest, locale: Locale): SavedMeal | { error: SavedMealError } {
   if (countSavedMeals(userId) >= MEAL_LIBRARY_LIMITS.savedMeals) return { error: 'library_full' };
-  const items = listDayMeals(userId, request.localDate)
-    .filter((meal) => meal.slot === request.slot)
-    .flatMap((meal) => meal.items);
+  const items = 'items' in request ? resolveItems(userId, request.items, locale) : loggedItems(userId, request.localDate, request.slot);
+  if ('error' in items) return items;
   if (!items.length) return { error: 'not_found' };
   if (items.length > MAX_MEAL_ITEMS) return { error: 'too_many_items' };
-  const id = createSavedMeal(userId, { name: request.name, slot: request.slot }, items.map(copyOf));
+  const id = createSavedMeal(userId, { name: request.name, slot: request.slot }, items);
   return savedMealView(getSavedMeal(userId, id)!);
 }
 

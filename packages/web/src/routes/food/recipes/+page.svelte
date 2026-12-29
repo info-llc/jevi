@@ -1,12 +1,15 @@
 <script lang="ts">
-  // /food/recipes: las recetas del titular con lo que trae una ración, crearlas, editarlas y borrarlas. se registran
+  // /food/recipes: las recetas del titular con lo que trae una ración, crearlas (a mano o describiéndoselas a la ia),
+  // editarlas y borrarlas. se registran
   // desde la búsqueda de alimentos por raciones; lo ya registrado con una receta no cambia al editarla
   import { untrack } from 'svelte';
+  import Sparkles from '@lucide/svelte/icons/sparkles';
   import type { Recipe } from '@jevi/contracts';
   import { m } from '$lib/paraglide/messages';
+  import { canEstimate } from '$lib/agent';
   import { api } from '$lib/api';
-  import { FOOD_PATH } from '$lib/paths';
-  import { decimal, grams as gramsLabel, kcal } from '$lib/nutrition';
+  import { addFoodHref, FOOD_PATH } from '$lib/paths';
+  import { decimal, grams as gramsLabel, kcal, today } from '$lib/nutrition';
   import RecipeEditor from '$lib/components/food/RecipeEditor.svelte';
   import HealthConsent from '$lib/components/HealthConsent.svelte';
   import type { PageProps } from './$types';
@@ -52,7 +55,10 @@
       <RecipeEditor recipe={editing === 'new' ? null : editing} onSaved={saved} onCancel={() => (editing = null)} />
     {/key}
   {:else if !data.readonly}
-    <button type="button" class="button" onclick={() => (editing = 'new')}>{m.recipe_new()}</button>
+    <div class="new">
+      <button type="button" class="button" onclick={() => (editing = 'new')}>{m.recipe_new()}</button>
+      {#if data.agent && canEstimate(data.agent)}<a class="button secondary" href={addFoodHref(today(), undefined, 'recipe')}><Sparkles size={18} aria-hidden="true" />{m.estimate_title()}</a>{/if}
+    </div>
   {/if}
 
   {#if failed}<p class="error" role="alert">{m.error_generic()}</p>{/if}
@@ -84,6 +90,11 @@
   .actions {
     display: flex;
     gap: var(--sp-3);
+  }
+  .new {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-2);
   }
   .link {
     padding: 0;

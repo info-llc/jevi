@@ -87,4 +87,18 @@
     flex-wrap: wrap;
     gap: var(--sp-2);
   }
+  @media (min-width: 900px) {
+    form {
+      grid-template-columns: 1fr 1fr;
+      column-gap: calc(var(--sp-4) + 2 * var(--sp-5));
+    }
+    fieldset {
+      align-content: start;
+    }
+    h2,
+    label,
+    .row {
+      grid-column: 1 / -1;
+    }
+  }
 </style>

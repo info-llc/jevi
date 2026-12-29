@@ -1,6 +1,6 @@
 // agentes (j5): clases de run, máquinas vinculadas, estimaciones de comida con su propuesta, y las formas que viajan
 // por /api/agent y /api/meal-estimates. los agentes corren en el runner de cada titular; jevi nunca llama a un proveedor
-import type { FoodRef, FoodSource, MealSlot, MealStatus, Nutrients } from './nutrition.js';
+import type { FoodRef, FoodSource, MealSlot, MealStatus, Nutrients, UserFoodInput } from './nutrition.js';
 
 // clases de run (rh_run.kind): ping tras confirmar la máquina, meal por cada estimación, weekly por cada revisión semanal,
 // workout por cada evaluación de un entreno, program por cada programa pedido
@@ -17,6 +17,25 @@ export const MEAL_INPUT_KINDS = ['text', 'voice', 'photo'] as const;
 export type MealInputKind = (typeof MEAL_INPUT_KINDS)[number];
 export const MEAL_TEXT_INPUT_KINDS = ['text', 'voice'] as const satisfies readonly MealInputKind[];
 export const MEAL_INPUT_MAX_CHARS = 500;
+
+// para qué se describe: registrarla en el día, o guardar una comida, una receta o unos alimentos para otras veces
+export const MEAL_ESTIMATE_GOALS = ['log', 'meal', 'recipe', 'food'] as const;
+export type MealEstimateGoal = (typeof MEAL_ESTIMATE_GOALS)[number];
+
+// de dónde salen los nutrientes de un alimento que no estaba en ninguna base: leídos en su etiqueta, dichos por el
+// titular o estimados por la ia (el alimento propio que se crea queda marcado)
+export const NEW_FOOD_ORIGINS = ['label', 'stated', 'estimated'] as const;
+export type NewFoodOrigin = (typeof NEW_FOOD_ORIGINS)[number];
+export const ESTIMATED_ORIGIN: NewFoodOrigin = 'estimated';
+export const MAX_NEW_FOODS = 10;
+// una línea que usa un alimento nuevo de la propuesta: new:<su índice en foods>
+export type NewFoodRef = `new:${number}`;
+const NEW_FOOD_REF_RE = /^new:(\d)$/;
+export const newFoodRef = (index: number): NewFoodRef => `new:${index}`;
+export const newFoodIndex = (ref: string): number | null => {
+  const match = NEW_FOOD_REF_RE.exec(ref);
+  return match && Number(match[1]);
+};
 
 // de dónde sacó el agente los gramos de una línea: dichos, una ración, a ojo en la foto o lo típico
 export const MEAL_GRAM_BASES = ['stated', 'portion', 'visual', 'typical'] as const;
@@ -41,8 +60,13 @@ export interface MealGrams {
   high: number;
 }
 
+// confirmarla lo crea como alimento propio
+export interface ProposedFood extends Required<UserFoodInput> {
+  origin: NewFoodOrigin;
+}
+
 export interface MealProposalItem {
-  ref: FoodRef;
+  ref: FoodRef | NewFoodRef;
   source: FoodSource;
   name: string;
   brand: string | null;
@@ -65,6 +89,11 @@ export interface MealProposal {
   totals: Nutrients;
   question: string | null;
   warnings: MealProposalWarning[];
+  foods: ProposedFood[];
+  // el nombre de la comida o la receta que se guardaría; de una receta, además, sus raciones y el peso cocinado si se dijo
+  name: string | null;
+  servings: number | null;
+  cookedWeightG: number | null;
 }
 
 // la etiqueta «generado por ia · <modelo> en tu runner (<proveedor>)»
@@ -77,6 +106,7 @@ export interface MealEstimateView {
   id: number;
   localDate: string;
   slot: MealSlot;
+  goal: MealEstimateGoal;
   input: MealInputKind;
   text: string | null;
   status: MealEstimateStatus;
@@ -92,6 +122,7 @@ export interface MealEstimatesResponse {
 export interface MealEstimateRequest {
   localDate: string;
   slot: MealSlot;
+  goal: MealEstimateGoal;
   input: (typeof MEAL_TEXT_INPUT_KINDS)[number];
   text: string;
 }
@@ -101,6 +132,7 @@ export interface MealEstimateRequest {
 export interface MealPhotoEstimateFields {
   localDate: string;
   slot: MealSlot;
+  goal: MealEstimateGoal;
   // una nota opcional del titular («sin aceite», «media ración»)
   text?: string;
 }
@@ -108,9 +140,14 @@ export const MEAL_PHOTO_FIELD = 'photo';
 export const MEAL_PHOTO_MAX_BYTES = 8 * 1024 * 1024;
 export const MEAL_PHOTO_CLIENT_PX = 1568;
 
-// lo que el titular se queda de la propuesta: líneas por índice con sus gramos (las que no estén, fuera)
+// lo que el titular se queda de la propuesta: líneas por índice con sus gramos (las que no estén, fuera), los alimentos
+// nuevos tal como los revisó (los de esas líneas; con goal food, los que guarda) y, al guardar, el nombre y las raciones
 export interface MealEstimateConfirm {
   items: { index: number; grams: number }[];
+  foods: ({ index: number } & UserFoodInput)[];
+  name?: string;
+  servings?: number;
+  cookedWeightG?: number | null;
 }
 
 // una máquina vinculada tal como la ve la web

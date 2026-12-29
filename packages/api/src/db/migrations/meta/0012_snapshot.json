@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "698d717d-9638-458b-96f4-832992da6080",
+  "id": "788fc7e9-d1d3-4a16-8a0b-a2342b7c3c0c",
   "prevId": "c270ac98-57d0-4354-b345-587c1fe6eabf",
   "tables": {
     "agent_food_ref": {
@@ -4035,6 +4035,131 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "training_cycle": {
+      "name": "training_cycle",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "routine_ids": {
+          "name": "routine_ids",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "program_id": {
+          "name": "program_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "active_since": {
+          "name": "active_since",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "hevy_derived": {
+          "name": "hevy_derived",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "idx_training_cycle_user": {
+          "name": "idx_training_cycle_user",
+          "columns": [
+            "user_id",
+            "created_at"
+          ],
+          "isUnique": false
+        },
+        "uq_training_cycle_active": {
+          "name": "uq_training_cycle_active",
+          "columns": [
+            "user_id"
+          ],
+          "isUnique": true,
+          "where": "active_since is not null"
+        },
+        "idx_training_cycle_program": {
+          "name": "idx_training_cycle_program",
+          "columns": [
+            "program_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "training_cycle_user_id_users_id_fk": {
+          "name": "training_cycle_user_id_users_id_fk",
+          "tableFrom": "training_cycle",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "training_cycle_program_id_training_program_id_fk": {
+          "name": "training_cycle_program_id_training_program_id_fk",
+          "tableFrom": "training_cycle",
+          "tableTo": "training_program",
+          "columnsFrom": [
+            "program_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "training_program": {
       "name": "training_program",
       "columns": {
@@ -5087,81 +5212,6 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "workout_feedback": {
-      "name": "workout_feedback",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "workout_id": {
-          "name": "workout_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "rating": {
-          "name": "rating",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "hevy_derived": {
-          "name": "hevy_derived",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": true
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "workout_feedback_user_id_users_id_fk": {
-          "name": "workout_feedback_user_id_users_id_fk",
-          "tableFrom": "workout_feedback",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "workout_feedback_user_id_workout_id_pk": {
-          "columns": [
-            "user_id",
-            "workout_id"
-          ],
-          "name": "workout_feedback_user_id_workout_id_pk"
-        }
-      },
       "uniqueConstraints": {},
       "checkConstraints": {}
     }

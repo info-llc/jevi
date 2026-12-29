@@ -169,6 +169,21 @@ test('lo que falta por registrar no es una observación ni una recomendación: s
   assert.deepEqual(lint(['intake'], bundle), [], 'con días completos');
 });
 
+test('quien habla es jevi: ningún texto la nombra como a otro', () => {
+  const [finding] = valid().findings;
+  const [rec, ...others] = valid().recommendations;
+  const named = "jevi's own score is lower than mine.";
+  const cases: [string, Partial<EvaluationInput>][] = [
+    ['focus', { focus: named }],
+    ['summary', { summary: named }],
+    ['training', { training: 'Volume was fine, but JEVI says otherwise.' }],
+    ['findings[0].text', { findings: [{ ...finding!, text: named }] }],
+    ['recommendations[0].text', { recommendations: [{ ...rec!, text: named }, ...others] }],
+    ['recommendations[0].success_metric', { recommendations: [{ ...rec!, success_metric: named }, ...others] }],
+  ];
+  cases.forEach(([path, change]) => assert.deepEqual(codes({ ...valid(), ...change }), [{ path, code: 'third_person' }]));
+});
+
 test('la semanal repasa sus entrenos en conjunto, con números de lo enviado; sin entrenos, nada', () => {
   const result = lintEvaluation(valid(), sent, WEEKLY_EVAL_SCHEMA);
   assert.equal('evaluation' in result && result.evaluation.training, valid().training);

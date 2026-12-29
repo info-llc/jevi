@@ -1,7 +1,7 @@
 <script lang="ts">
   // el cuerpo de una evaluación del agente (la semanal o la de un entreno): su foco y su resumen, los entrenos de la
-  // semana en conjunto, las recomendaciones con su métrica de éxito, las observaciones y, plegadas, las puntuaciones contra el ancla
-  // que calculó jevi. todo es texto del agente: se pinta plano. las antiguas no traen todo
+  // semana en conjunto, las recomendaciones con su métrica de éxito, las observaciones y, plegadas, las puntuaciones
+  // (para el titular, las de jevi: sin el ancla que movió el agente). todo es texto del agente: se pinta plano. las antiguas no traen todo
   import type { EvaluationBody, ReviewArea } from '@jevi/contracts';
   import { m } from '$lib/paraglide/messages';
   import { ANCHOR_LABELS, AREA_LABELS } from '$lib/metrics';
@@ -9,7 +9,6 @@
   let { review }: { review: EvaluationBody } = $props();
 
   const SCORE_MAX = 5;
-  const SEPARATOR = ' · ';
 </script>
 
 {#snippet tag(area: ReviewArea | undefined)}{#if area}<span class="badge" class:neutral={area !== 'training'}>{AREA_LABELS[area]()}</span>{/if}{/snippet}
@@ -57,7 +56,6 @@
                 {#each Array.from({ length: SCORE_MAX }, (_, i) => i < score.score) as on, i (i)}<span class="dot" class:on></span>{/each}
               </span>
             </div>
-            {#if score.score !== score.anchor}<p class="muted small">{m.weekly_score_moved({ anchor: score.anchor })}{#if score.deltaReason}{SEPARATOR}{score.deltaReason}{/if}</p>{/if}
           </li>
         {/each}
       </ul>

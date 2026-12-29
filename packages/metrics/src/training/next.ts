@@ -31,15 +31,13 @@ export function nextRoutine(uses: readonly RoutineUse[], asOf: string): RoutineU
   );
 }
 
-// un programa recién creado manda aunque aún no se haya empezado; después, mientras se siga
-const PROGRAM_GRACE_DAYS = 10;
-
-/** la rutina que sigue en un programa (en el orden de sus días): la de después de la última hecha, o la primera; null si
- *  el titular lo dejó (ninguna suya en ROTATION_DAYS y ya pasó el margen para empezar) */
-export function nextInProgram(routineIds: readonly string[], uses: readonly RoutineUse[], appliedOn: string, asOf: string): string | null {
+/** la que toca en un ciclo (sus rutinas en orden; una puede repetirse): lo hecho en ROTATION_DAYS se recorre desde el
+ *  principio, cada una en su siguiente hueco, y toca la de después de la última; sin nada suyo, la primera */
+export function nextInCycle(routineIds: readonly string[], uses: readonly RoutineUse[], asOf: string): string | null {
+  const size = routineIds.length;
   const last = uses
     .filter((use) => routineIds.includes(use.routineId) && use.date >= addDays(asOf, -ROTATION_DAYS) && use.date <= asOf)
-    .reduce<RoutineUse | null>((latest, use) => (latest && latest.startMs >= use.startMs ? latest : use), null);
-  if (last) return routineIds[(routineIds.indexOf(last.routineId) + 1) % routineIds.length] ?? null;
-  return asOf <= addDays(appliedOn, PROGRAM_GRACE_DAYS) ? (routineIds[0] ?? null) : null;
+    .sort((a, b) => a.startMs - b.startMs)
+    .reduce((at, use) => (at + 1 + routineIds.findIndex((_, step) => routineIds[(at + 1 + step) % size] === use.routineId)) % size, -1);
+  return routineIds[(last + 1) % size] ?? null;
 }

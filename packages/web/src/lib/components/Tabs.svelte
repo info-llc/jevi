@@ -37,7 +37,7 @@
   }
   @media (min-width: 900px) {
     nav {
-      justify-self: start;
+      place-self: start;
       min-width: 420px;
     }
     a {

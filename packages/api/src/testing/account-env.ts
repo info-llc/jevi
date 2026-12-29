@@ -11,6 +11,7 @@ import { getDb } from '../db/connection.js';
 import { agentOptIn, hevyConnection, hevyRoutine, hevyStaleWeek, hevyTemplate, hevyWorkout, rhMessage, rhQuestion, routineProposal, weightEntry } from '../db/schema.js';
 import { addAgentReply, recordAgentFoodRefs } from '../queries/agent.js';
 import { createMealEstimate } from '../queries/meal-estimates.js';
+import { createCycle } from '../queries/cycles.js';
 import { createProgram } from '../queries/program.js';
 import { createWeeklyEvaluation, saveUserTargets, upsertWeeklyProposal } from '../queries/weekly.js';
 import { createWorkoutEvaluation, saveWorkoutFeedback } from '../queries/workout.js';
@@ -48,7 +49,7 @@ export async function logEverything(userId: number, token: string): Promise<void
   assert.equal((await get(token, `/api/foods/barcode?ean=${SEED_EAN}`)).status, 200);
   assert.equal((await send(token, 'PUT', `/api/weights/${SEED_DAY}`, { kg: 79.5 })).status, 204);
   getDb().insert(weightEntry).values({ userId, localDate: SEED_DAY, kg: 80.1, fatPct: null, source: 'hevy', hevyDerived: true, updatedAt: new Date() }).run();
-  const estimate = createMealEstimate(userId, { localDate: SEED_DAY, slot: 'dinner', input: 'photo', inputText: 'arroz con pollo' });
+  const estimate = createMealEstimate(userId, { localDate: SEED_DAY, slot: 'dinner', goal: 'log', input: 'photo', inputText: 'arroz con pollo' });
   await mealPhotos().save(userId, estimate.id, prepareMealPhoto(PHOTO.bytes));
   runnerHost.runs.create({ userId, kind: 'meal', ext: { subjectKind: 'meal_estimate', subjectId: estimate.id } });
   recordAgentFoodRefs(userId, AGENT_RUN_ID, [FIXTURE_FOODS.chicken]);
@@ -73,6 +74,7 @@ export async function seedAccount(userId: number, token: string): Promise<{ daem
     .run();
   db.insert(hevyWorkout).values({ userId, id: `w-${userId}`, title: 'Push', startTime: now, endTime: now, updatedAt: now, payloadJson: JSON.stringify({ exercises: [] }), syncedAt: now }).run();
   db.insert(hevyRoutine).values({ userId, id: `r-${userId}`, title: 'Push A', updatedAt: now, payloadJson: JSON.stringify({ exercises: [] }), syncedAt: now }).run();
+  createCycle(userId, { name: 'Ciclo', routineIds: [`r-${userId}`] });
   db.insert(hevyTemplate).values({ userId, id: 'BENCH', title: 'Bench Press', syncedAt: now }).run();
   db.insert(hevyStaleWeek).values({ userId, weekStart: '2026-12-07', markedAt: now }).run();
   const change = { weightKg: 82.5, repMin: 3, repMax: 5, restSeconds: 180 };

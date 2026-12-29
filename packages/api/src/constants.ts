@@ -17,7 +17,7 @@ import {
   type Goal,
 } from '@jevi/contracts';
 
-export const VERSION = '26w53d';
+export const VERSION = '26w53h';
 export const APP_NAME = 'jevi';
 
 // cookies __Host-: solo https, path / y sin domain, así ningún subdominio hermano de *.mier.info las planta
@@ -559,5 +559,6 @@ export const AGENT_RECENT_ITEMS = 20;
 export const HEVY_HISTORY = { sessions: 5, maxSessions: 10, scanWorkouts: 200 } as const;
 
 // cordura de una propuesta: gramos frente a la ración de referencia (o un tope sin ella), anchura del rango y energía
-// de la comida entera. son avisos, no rechazos: el agente puede corregir y volver a proponer
-export const PROPOSAL_SANITY = { maxPortionMultiple: 5, minPortionMultiple: 0.05, noPortionMaxG: 1_000, wideRangeRatio: 3, mealKcalWarn: 2_500 } as const;
+// de la comida entera. son avisos, no rechazos: el agente puede corregir y volver a proponer. un alimento nuevo cuyos
+// macros pasen de maxMacrosPer100 (con margen de redondeo) sí se rechaza
+export const PROPOSAL_SANITY = { maxPortionMultiple: 5, minPortionMultiple: 0.05, noPortionMaxG: 1_000, wideRangeRatio: 3, mealKcalWarn: 2_500, maxMacrosPer100: 105 } as const;

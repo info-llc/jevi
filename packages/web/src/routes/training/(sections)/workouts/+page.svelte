@@ -71,14 +71,18 @@
       {#if data.date}<a class="button secondary" href={WORKOUTS_PATH}>{m.workouts_latest()}</a>{/if}
     </div>
   {/if}
-  {#each months as { month, items } (month)}
-    <section class="card">
-      <h2>{month}</h2>
-      <WorkoutList workouts={items} {reviewed} />
-    </section>
+  {#if months.length}
+    <div class="dashboard">
+      {#each months as { month, items } (month)}
+        <section class="card">
+          <h2>{month}</h2>
+          <WorkoutList workouts={items} {reviewed} />
+        </section>
+      {/each}
+    </div>
   {:else}
     <p class="muted">{data.date ? m.workouts_none_before() : m.training_empty()}</p>
-  {/each}
+  {/if}
   {#if failed}<p class="error" role="alert">{m.error_generic()}</p>{/if}
   {#if list.next}<button type="button" class="button secondary" disabled={busy} bind:this={end} onclick={more}>{m.list_more()}</button>{/if}
 {:else}
@@ -89,14 +93,28 @@
 <style>
   .jump {
     display: flex;
-    align-items: end;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
     gap: var(--sp-3);
   }
   label {
-    display: grid;
-    flex: 1;
-    gap: var(--sp-1);
-    max-width: 260px;
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    min-width: min-content;
+    gap: var(--sp-3);
+  }
+  /* en un móvil estrecho parte la etiqueta, no la fecha ni el botón, que baja si no cabe */
+  input[type='date'] {
+    flex: none;
+    width: auto;
+  }
+  .button {
+    white-space: nowrap;
+  }
+  .dashboard {
+    align-items: start;
   }
   h2::first-letter {
     text-transform: uppercase;

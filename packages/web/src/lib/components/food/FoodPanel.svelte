@@ -8,7 +8,7 @@
   import { GRAMS_PER_100, scaleNutrients, type FoodDetail, type FoodPortion, type ItemSource, type LoggedAmount } from '@jevi/contracts';
   import { m } from '$lib/paraglide/messages';
   import { gramsOf, openingMeasure, stepped } from '$lib/food-log';
-  import { decimal, grams as gramsLabel, integer, parseAmount, SOURCE_LABELS } from '$lib/nutrition';
+  import { decimal, grams as gramsLabel, integer, parseAmount, sourceText } from '$lib/nutrition';
 
   let {
     food,
@@ -64,7 +64,7 @@
 <form onsubmit={submit}>
   <header>
     <h2>{food.name}</h2>
-    <p class="muted small">{[food.brand, SOURCE_LABELS[food.source]()].filter(Boolean).join(SEPARATOR)}</p>
+    <p class="muted small">{[food.brand, sourceText(food)].filter(Boolean).join(SEPARATOR)}</p>
   </header>
 
   <div class="total">
