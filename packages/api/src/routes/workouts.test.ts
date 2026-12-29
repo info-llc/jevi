@@ -92,7 +92,7 @@ test('de punta a punta: el run lee el bundle del entreno, el lint rechaza lo inv
 
   const { run, token, principal } = await claim(host, user.daemon!);
   assert.deepEqual([principal.run!.kind, principal.run!.subjectKind, principal.run!.hevyDerived], ['workout', 'workout', true], 'su sujeto es de hevy: nace marcado');
-  assert.ok(run.prompt.includes('workout/4') && run.prompt.includes(WHOLE_TRAINING_RULE) && run.prompt.includes(AGENT_TOOL.submitWorkoutEvaluation) && run.prompt.includes(AGENT_TOOL.askUser));
+  assert.ok(run.prompt.includes('workout/5') && run.prompt.includes(WHOLE_TRAINING_RULE) && run.prompt.includes(AGENT_TOOL.submitWorkoutEvaluation) && run.prompt.includes(AGENT_TOOL.askUser));
   assert.deepEqual([run.policy.toolset.platformTools, toolNames(host, token)], [AGENT_KIND.workout.tools, AGENT_KIND.workout.tools]);
   const early = await callTool(host, token, AGENT_TOOL.submitWorkoutEvaluation, { focus: 'ok', summary: 'ok', scores: [], findings: [], recommendations: [] });
   assert.ok(!early.ok && early.text.includes(AGENT_TOOL.getWorkoutBundle), 'antes, el bundle');

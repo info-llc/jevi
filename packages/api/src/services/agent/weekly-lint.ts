@@ -2,7 +2,7 @@
 // bundle de la semana o del entreno): cada id de evidencia es un campo
 // del bundle enviado; cada ancla lleva su puntuación, a ±1 del código o con delta_reason; las
 // recomendaciones, hasta su tope y con su métrica de éxito, con alguna de entreno si el bundle lo trae; la
-// semanal con entrenos los repasa en conjunto (training); y cada número citado está en lo enviado (a un 1 % o redondeado),
+// semanal con entrenos los repasa en conjunto (training); ninguna observación ni recomendación se apoya solo en lo que falta por registrar; y cada número citado está en lo enviado (a un 1 % o redondeado),
 // salvo los enteros pequeños sin decimales. el texto llega en nfkc (lo que se guarda es lo que se miró), limpio y con su
 // tope: sin dígitos no ascii ni separadores de miles (1.000, 1,000 o 1 000 no son un 1). los problemas no llevan
 // valores: la ruta del campo, un código y, en un número, su ordinal dentro de ese texto
@@ -44,6 +44,7 @@ export const LINT_ISSUES = [
   'too_many_recommendations',
   'missing_metric',
   'missing_training',
+  'only_missing',
   'number',
   'separator',
   'digits',
@@ -76,9 +77,26 @@ const NON_ASCII_DIGIT_RE = /(?![0-9])\p{Nd}/u;
 const NFKC = 'NFKC';
 const EPSILON = 1e-9;
 const ANCHOR_SLACK = 1;
+const LOGGING: AnchorDimension = 'logging';
 
 const isField = (node: unknown): node is Field<unknown> => typeof node === 'object' && node !== null && 'id' in node && 'value' in node;
 const fieldsOf = (fields: LintSent['bundle']['fields']): Field<unknown>[] => Object.values(fields).flatMap((value) => (Array.isArray(value) ? value : [value])).filter(isField);
+
+// los campos de la semana que solo dicen que falta registro: eso va una vez, en el resumen
+function missingIds(bundle: LintSent['bundle']): ReadonlySet<string> {
+  if (!('weekStart' in bundle)) return new Set();
+  const { intake, weight, tdee, training, deload, volume, anchors } = bundle.fields;
+  const missing = new Set(
+    [
+      intake?.value.completeDays === 0 ? intake : null,
+      weight && weight.value.date < bundle.weekStart ? weight : null,
+      tdee?.value.reason ? tdee : null,
+      ...(training?.value.workouts === 0 ? [training, deload, ...volume] : []),
+    ].flatMap((f) => (f ? [f.id] : [])),
+  );
+  const empty = anchors.filter(({ value }) => value.dimension === LOGGING || value.basis.every((id) => missing.has(id)));
+  return new Set([...missing, ...empty.map((f) => f.id)]);
+}
 
 // cada hoja numérica (o de texto) de lo enviado
 function leaves(node: unknown, out: { numbers: number[]; strings: string[] }): void {
@@ -152,6 +170,7 @@ export const lintableText = (raw: string, max: number, clean = oneLine): string 
 
 export function lintEvaluation<S extends string>(input: EvaluationInput, sent: LintSent, schema: S): LintResult<S> {
   const citable = citableOf(sent);
+  const missing = missingIds(sent.bundle);
   const anchors = new Map(sent.bundle.fields.anchors.map((a) => [a.value.dimension, a.value.score]));
   const issues: LintIssue[] = [];
 
@@ -165,6 +184,7 @@ export function lintEvaluation<S extends string>(input: EvaluationInput, sent: L
     list.forEach((id, i) => {
       if (!citable.ids.has(id)) issues.push({ path: `${path}.evidence[${i}]`, code: 'unknown_id' });
     });
+    if (list.every((id) => missing.has(id))) issues.push({ path, code: 'only_missing' });
     return [...new Set(list)];
   };
 

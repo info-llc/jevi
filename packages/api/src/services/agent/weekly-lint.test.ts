@@ -148,6 +148,27 @@ test('con entrenos en el bundle, al menos una recomendación de entreno; sin ell
   assert.ok(!('issues' in result) || result.issues.every((issue) => issue.code !== 'missing_training' && issue.path !== 'training'));
 });
 
+test('lo que falta por registrar no es una observación ni una recomendación: solo con otro campo que traiga datos', () => {
+  const outside = ({ date }: { date: string }) => date < WEEK || date > bundle.weekEnd;
+  const bare = { ...history, days: history.days.filter(outside), workouts: history.workouts.filter(outside), weights: history.weights.filter(({ date }) => date < WEEK) };
+  const empty = buildWeekBundle(bare, { asOf: '2026-11-20', goal: DEFAULT_GOAL }, WEEK);
+  const { fields } = empty;
+  assert.deepEqual([fields.intake!.value.completeDays, fields.training!.value.workouts, fields.weight!.value.date < WEEK, fields.advice.length > 0], [0, 0, true, true]);
+  const advice = fields.advice[0]!.id;
+  const rec = (area: 'nutrition' | 'training', evidence: string[]) => ({ area, text: 'Do it.', success_metric: 'Done', evidence });
+  const lint = (evidence: string[], against = empty) => {
+    const scores = against.fields.anchors.map((a) => ({ dimension: a.value.dimension, score: a.value.score }));
+    const input: EvaluationInput = { focus: 'Go on.', summary: 'Nothing was logged.', scores, findings: [{ area: 'nutrition', text: 'A gap.', evidence }], recommendations: [rec('training', [advice]), rec('nutrition', evidence)], training: 'A steady week.' };
+    const result = lintEvaluation(input, { ...sent, bundle: against }, WEEKLY_EVAL_SCHEMA);
+    return 'issues' in result ? result.issues : [];
+  };
+  const rejected = [{ path: 'findings[0]', code: 'only_missing' }, { path: 'recommendations[1]', code: 'only_missing' }];
+  [['intake'], ['weight'], ['tdee'], ['training'], ['deload'], ['anchor.logging'], ['anchor.training_volume'], ['intake', 'weight', 'anchor.logging']].forEach((evidence) => assert.deepEqual(lint(evidence), rejected, evidence.join()));
+  assert.deepEqual(lint(['intake', advice]), [], 'con un campo que trae datos');
+  assert.deepEqual(lint(['anchor.logging'], bundle), rejected, 'el ancla del registro, nunca sola');
+  assert.deepEqual(lint(['intake'], bundle), [], 'con días completos');
+});
+
 test('la semanal repasa sus entrenos en conjunto, con números de lo enviado; sin entrenos, nada', () => {
   const result = lintEvaluation(valid(), sent, WEEKLY_EVAL_SCHEMA);
   assert.equal('evaluation' in result && result.evaluation.training, valid().training);

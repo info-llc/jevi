@@ -11,7 +11,7 @@ import { getUser } from '../../queries/users.js';
 import { AGENT_TOOL, PROGRAM, WEEKLY, WORKOUT, type AgentToolName } from '../../constants.js';
 import type { AgentExt, AgentRun } from './host.js';
 
-export const AGENT_PROMPT_VERSION: Readonly<Record<AgentRunKind, string>> = { ping: 'ping/1', meal: 'meal/1', weekly: 'weekly/5', workout: 'workout/4', program: 'program/1' };
+export const AGENT_PROMPT_VERSION: Readonly<Record<AgentRunKind, string>> = { ping: 'ping/1', meal: 'meal/1', weekly: 'weekly/6', workout: 'workout/5', program: 'program/1' };
 // el input con el que onResult re-encola un turno que acabó sin su artefacto: lo escribe jevi, no el titular
 export const AGENT_REQUEUE_INPUT = 'jevi:requeue';
 
@@ -92,9 +92,22 @@ const reportParts = (facts: PromptFacts, next: string, about: readonly string[])
 
 const SAFE_TONE = 'Keep the tone of a supportive coach focused on general wellness: no diagnoses, no medical advice, no judgement about the body.';
 
+// lo que falta por registrar se dice una vez, en el resumen
+export const MISSING_ONCE_RULE =
+  "Say what is missing (days without food, no weigh-ins, no workouts, sets without RPE) once in the whole evaluation: a single sentence of the summary, with what to log next if it matters. Leave it out of every other field, also when you follow up on an earlier evaluation or can't judge something: write those only about what was logged, and write fewer of them if there is little to say.";
+
 // salvaguarda de tca: un déficit nunca es un logro (weekly.test.ts comprueba que el prompt la lleva)
 export const WEEKLY_WELLBEING_RULE =
   'Never praise eating less, a larger deficit or faster weight loss, and never present low intake or skipped meals as an achievement. If several complete days were below the energy floor in the bundle, mention it neutrally and kindly, without numbers you computed yourself, and suggest talking to someone they trust or to a health professional if eating less is becoming a goal in itself. Never propose targets below the floor.';
+
+const weeklyMissing = (facts: PromptFacts): string =>
+  [
+    MISSING_ONCE_RULE,
+    'jevi rejects a finding or recommendation whose evidence only shows missing data. Only if nothing at all was logged that week, make logging the focus, keep the summary to one sentence and leave findings and recommendations empty.',
+    has(facts, AGENT_TOOL.getExerciseHistory) ? '' : "This bundle doesn't carry the user's training: say nothing about it, not even that it is missing.",
+  ]
+    .filter(Boolean)
+    .join(' ');
 
 const weeklyAbout = (facts: PromptFacts): readonly string[] => [
   '   - summary: how the week went, in a few sentences.',
@@ -122,6 +135,7 @@ const weeklySteps = (facts: PromptFacts): string =>
       .filter(Boolean)
       .join('\n'),
     has(facts, AGENT_TOOL.getExerciseHistory) ? WHOLE_TRAINING_RULE : '',
+    weeklyMissing(facts),
     askRule(facts, AGENT_TOOL.submitEvaluation),
     `${SAFE_TONE} Finish with one short sentence saying the review is ready.`,
     WEEKLY_WELLBEING_RULE,
@@ -142,6 +156,7 @@ const workoutSteps = (facts: PromptFacts): string =>
       lintRules(WORKOUT.maxAttempts),
     ].join('\n'),
     WHOLE_TRAINING_RULE,
+    MISSING_ONCE_RULE,
     askRule(facts, AGENT_TOOL.submitWorkoutEvaluation),
     `${SAFE_TONE} Finish with one short sentence saying the evaluation is ready.`,
   ]
