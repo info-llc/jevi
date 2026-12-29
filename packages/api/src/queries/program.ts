@@ -1,10 +1,11 @@
 // los programas de entreno por titular: el que se está haciendo o espera su decisión, el que sigue, lo que se le envió
 // al agente y lo que devolvió, y lo creado en hevy según se crea. las transiciones son condicionales, como en las
 // evaluaciones, y updatedAt crece en cada una (es la versión que aprueba o descarta el titular)
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Program, ProgramPrefs, WeeklyStatus } from '@jevi/contracts';
 import { getDb } from '../db/connection.js';
-import { trainingProgram, type ProgramCreated, type ProgramSent, type TrainingProgramRow } from '../db/schema.js';
+import { trainingCycle, trainingProgram, type ProgramCreated, type ProgramSent, type TrainingProgramRow } from '../db/schema.js';
+import { createCycle } from './cycles.js';
 import { assertLinked } from './hevy.js';
 import type { SeenProposal } from './weekly.js';
 
@@ -36,14 +37,13 @@ export const getDraftProgram = (userId: number): TrainingProgramRow | null =>
     .limit(1)
     .get() ?? null;
 
-/** el último creado en hevy */
+/** el del ciclo que sigue el titular; null si no sigue ninguno o lo montó él */
 export const getActiveProgram = (userId: number): TrainingProgramRow | null =>
   getDb()
-    .select()
+    .select(getTableColumns(trainingProgram))
     .from(trainingProgram)
-    .where(and(eq(trainingProgram.userId, userId), isNotNull(trainingProgram.appliedAt), isNull(trainingProgram.discardedAt)))
-    .orderBy(desc(trainingProgram.appliedAt), desc(trainingProgram.id))
-    .limit(1)
+    .innerJoin(trainingCycle, eq(trainingCycle.programId, trainingProgram.id))
+    .where(and(eq(trainingProgram.userId, userId), eq(trainingCycle.userId, userId), isNotNull(trainingCycle.activeSince)))
     .get() ?? null;
 
 const update = (userId: number, id: number, set: Partial<Omit<typeof trainingProgram.$inferInsert, 'updatedAt'>>, statuses?: readonly WeeklyStatus[]): boolean =>
@@ -100,12 +100,13 @@ export const markProgramReported = (userId: number, id: number): boolean =>
     .where(and(eq(trainingProgram.userId, userId), eq(trainingProgram.id, id), eq(trainingProgram.status, 'done'), isNull(trainingProgram.reportedAt)))
     .run().changes > 0;
 
-/** lo creado en hevy hasta ahora y, con `complete`, el programa en marcha; comprueba el enlace: nada tras una desconexión */
-export const saveProgramCreated = (userId: number, hevyUserId: string, id: number, created: ProgramCreated, complete: boolean): void =>
+/** lo creado en hevy hasta ahora y, con `complete` (su nombre), el programa en marcha y su ciclo, el que sigue; comprueba el enlace: nada tras una desconexión */
+export const saveProgramCreated = (userId: number, hevyUserId: string, id: number, created: ProgramCreated, complete: string | null): void =>
   getDb().transaction((tx) => {
     assertLinked(userId, hevyUserId, tx);
     tx.update(trainingProgram)
-      .set({ created, ...(complete ? { appliedAt: new Date() } : {}), updatedAt: bumped() })
+      .set({ created, ...(complete !== null ? { appliedAt: new Date() } : {}), updatedAt: bumped() })
       .where(and(eq(trainingProgram.userId, userId), eq(trainingProgram.id, id)))
       .run();
+    if (complete !== null) createCycle(userId, { name: complete, routineIds: created.routines.map((routine) => routine.id) }, id);
   });

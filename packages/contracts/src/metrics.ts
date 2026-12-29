@@ -444,7 +444,7 @@ export interface ExerciseHistory {
 }
 
 // ---------- próxima sesión (solo para la web) ----------
-// la rutina que eligió el titular o la que toca (en su programa o en rotación), con lo que hacer en cada ejercicio; sin consejo, lo que pide
+// la rutina que eligió el titular o la que toca (en el ciclo que sigue o en rotación), con lo que hacer en cada ejercicio; sin consejo, lo que pide
 // la rutina
 export interface NextExercise {
   templateId: string;
@@ -462,8 +462,8 @@ export interface NextSession {
   picked: boolean;
   // null: aún no la ha hecho
   lastDate: string | null;
-  // el programa del que sale, si lo sigue
-  program: string | null;
+  // el ciclo del que sale, si sigue uno
+  cycle: string | null;
   url: string;
   exercises: NextExercise[];
 }

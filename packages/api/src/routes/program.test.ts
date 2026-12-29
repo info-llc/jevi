@@ -124,7 +124,7 @@ test('aprobarlo crea una rutina por día en su carpeta, deja las demás como est
   assert.deepEqual([applied.draft, applied.active?.id], [null, view.id]);
   assert.equal((await apply(user.token, view)).status, 409, 'una vez');
   const { next } = (await (await app.request('/api/metrics/next', { headers: cookie(user.token) })).json()) as NextSessionResponse;
-  assert.deepEqual([next?.title, next?.program, next?.lastDate], ['Día 1', 'Base', null]);
+  assert.deepEqual([next?.title, next?.cycle, next?.lastDate], ['Día 1', 'Base', null]);
 });
 
 test('un fallo a medias deja lo creado y repetir sigue por donde iba, sin duplicar la que hevy creó sin avisar', async () => {

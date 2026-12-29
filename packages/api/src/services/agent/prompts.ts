@@ -11,7 +11,7 @@ import { getUser } from '../../queries/users.js';
 import { AGENT_TOOL, PROGRAM, WEEKLY, WORKOUT, type AgentToolName } from '../../constants.js';
 import type { AgentExt, AgentRun } from './host.js';
 
-export const AGENT_PROMPT_VERSION: Readonly<Record<AgentRunKind, string>> = { ping: 'ping/1', meal: 'meal/1', weekly: 'weekly/6', workout: 'workout/5', program: 'program/1' };
+export const AGENT_PROMPT_VERSION: Readonly<Record<AgentRunKind, string>> = { ping: 'ping/1', meal: 'meal/1', weekly: 'weekly/8', workout: 'workout/7', program: 'program/1' };
 // el input con el que onResult re-encola un turno que acabó sin su artefacto: lo escribe jevi, no el titular
 export const AGENT_REQUEUE_INPUT = 'jevi:requeue';
 
@@ -81,16 +81,26 @@ const ADVICE_FIELDS =
   ' Its advice fields are what jevi already tells the user to do next time on each lift (load, reps, why, and the trend over 4 weeks): read them together, as a sign of how training is going';
 const TRAINING_FIELDS = `${ADVICE_FIELDS}. Its workouts field lists the week's sessions, and its insight fields what to change in the plan (muscles short of sets or over them, sets crowded into one day, an easier week).`;
 
+// el ciclo que sigue el titular llega junto al bundle, si eligió uno
+const loopField = (judge: string): string =>
+  ` If there is a loop next to the bundle, it is the routines the user chose to follow, in order and since when, with the sessions of the last 4 weeks: ${judge} It is context, not evidence: it has no field ids.`;
+const WEEKLY_LOOP = loopField('judge how the week kept to it (what was done, skipped or out of order) and whether it suits them. If since is after the end of the week, they were not following it yet: do not judge the week against it.');
+const WORKOUT_LOOP = loopField('see where this workout falls in it and what comes next. If since is after the workout, they were not following it yet.');
+
 // las partes de una evaluación, en las palabras del prompt
 const reportParts = (facts: PromptFacts, next: string, about: readonly string[]): string =>
   [
     `   - focus: one sentence with the single change that would help most ${next}. The user sees it on their home screen, so it must make sense on its own.`,
     ...about,
-    '   - scores: one per anchor of the bundle (move it more than one point away from the anchor only with a delta_reason).',
+    '   - scores: one per anchor of the bundle (move it more than one point away from the anchor only with a delta_reason, an internal note that the user never sees).',
     `   - findings (up to ${WEEKLY_EVAL_LIMITS.findings}) and recommendations (up to ${WEEKLY_EVAL_LIMITS.recommendations}, the most important first), each with its area (training, nutrition, body or recovery) and the ids of the bundle fields it rests on as evidence. Each recommendation is concrete and has a measurable success metric.${has(facts, AGENT_TOOL.getExerciseHistory) ? ' A training one is about the whole workout or the week: the days, the sets per muscle, the effort, the rest, the order or an easier week.' : ''}`,
   ].join('\n');
 
 const SAFE_TONE = 'Keep the tone of a supportive coach focused on general wellness: no diagnoses, no medical advice, no judgement about the body.';
+
+// la revisión es de jevi: ni un agente que opina sobre jevi ni dos puntuaciones que comparar
+export const ONE_VOICE_RULE =
+  "You write as jevi: the user reads this as jevi's own review. The bundle's scores and advice and your conclusions are one voice, so where you see something differently, write only your conclusion. Never name jevi in your texts, never compare your scores or advice with the ones you received, and don't talk about yourself or how the review was made (an agent, a reviewer, the tools, the bundle, the anchors). The one exception: if data you needed did not load, say once, in the summary, which data the review is missing.";
 
 // lo que falta por registrar se dice una vez, en el resumen
 export const MISSING_ONCE_RULE =
@@ -122,7 +132,7 @@ const weeklySteps = (facts: PromptFacts): string =>
   [
     "Task: write the user's weekly review for one closed ISO week. jevi has already computed every metric of that week in code: your job is to interpret them, not to recompute them.",
     [
-      `1. Call ${AGENT_TOOL.getContext}, then ${AGENT_TOOL.getMetricsBundle} for the week's bundle: each field has an id, and its anchors are code-computed scores from 1 to 5.${has(facts, AGENT_TOOL.getExerciseHistory) ? TRAINING_FIELDS : ''}`,
+      `1. Call ${AGENT_TOOL.getContext}, then ${AGENT_TOOL.getMetricsBundle} for the week's bundle: each field has an id, and its anchors are code-computed scores from 1 to 5.${has(facts, AGENT_TOOL.getExerciseHistory) ? `${TRAINING_FIELDS}${WEEKLY_LOOP}` : ''}`,
       `2. Call ${AGENT_TOOL.getPriorEvaluations} to see what earlier reviews found and recommended, and say what came of it.`,
       has(facts, AGENT_TOOL.getExerciseHistory)
         ? `3. If the bundle has training, look closer before you write: call ${AGENT_TOOL.getRoutine} for the routines behind the week's workouts, and ${AGENT_TOOL.getExerciseHistory} for a few exercises when you need them to explain how the week went. Review training with at least as much depth as nutrition. If a day of eating needs a closer look, call ${AGENT_TOOL.getDayLog} for it.`
@@ -134,6 +144,7 @@ const weeklySteps = (facts: PromptFacts): string =>
     ]
       .filter(Boolean)
       .join('\n'),
+    ONE_VOICE_RULE,
     has(facts, AGENT_TOOL.getExerciseHistory) ? WHOLE_TRAINING_RULE : '',
     weeklyMissing(facts),
     askRule(facts, AGENT_TOOL.submitEvaluation),
@@ -148,13 +159,14 @@ const workoutSteps = (facts: PromptFacts): string =>
   [
     'Task: evaluate the strength-training workout the user just logged in Hevy. jevi has already computed its volume, records and progression in code: your job is to interpret them, not to recompute them.',
     [
-      `1. Call ${AGENT_TOOL.getContext}, then ${AGENT_TOOL.getWorkoutBundle} for the workout's bundle: each field has an id, and its anchors are code-computed scores from 1 to 5.${ADVICE_FIELDS}.`,
+      `1. Call ${AGENT_TOOL.getContext}, then ${AGENT_TOOL.getWorkoutBundle} for the workout's bundle: each field has an id, and its anchors are code-computed scores from 1 to 5.${ADVICE_FIELDS}.${WORKOUT_LOOP}`,
       `2. Call ${AGENT_TOOL.getPriorWorkoutEvaluations} to see what earlier workout evaluations found and recommended, and follow up on it.`,
       `3. Look closer before you write: call ${AGENT_TOOL.getRoutine} for the plan behind the workout, and ${AGENT_TOOL.getExerciseHistory} for a few exercises when you need them to explain how it went.`,
       `4. Call ${AGENT_TOOL.submitWorkoutEvaluation} with:`,
       reportParts(facts, 'next time they do this workout', WORKOUT_ABOUT),
       lintRules(WORKOUT.maxAttempts),
     ].join('\n'),
+    ONE_VOICE_RULE,
     WHOLE_TRAINING_RULE,
     MISSING_ONCE_RULE,
     askRule(facts, AGENT_TOOL.submitWorkoutEvaluation),

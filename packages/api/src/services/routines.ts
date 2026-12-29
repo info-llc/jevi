@@ -16,9 +16,10 @@ import {
   type RoutineChange,
   type RoutineChangeProposal,
   type RoutineFailure,
+  type RoutineOption,
   type RoutineProposalView,
 } from '@jevi/contracts';
-import { nextInProgram, nextRoutine, pickStands, ROTATION_DAYS, routineAdvice, type RepRangeInput } from '@jevi/metrics';
+import { nextInCycle, nextRoutine, pickStands, ROTATION_DAYS, routineAdvice, type RepRangeInput } from '@jevi/metrics';
 import { getHevyConnection, getHevyRoutine, HevyUnlinkedError, listHevyRoutines, probeRoutineOwners } from '../queries/hevy.js';
 import {
   createAgentRoutineProposal,
@@ -34,7 +35,7 @@ import {
   type RoutineOutcome,
 } from '../queries/routines.js';
 import { lastRoutineUse, listRoutineUses } from '../queries/metrics.js';
-import { getActiveProgram } from '../queries/program.js';
+import { getActiveCycle } from '../queries/cycles.js';
 import { getUser } from '../queries/users.js';
 import { config } from '../config.js';
 import type { SeenProposal } from '../queries/weekly.js';
@@ -126,9 +127,10 @@ const rangeOf = (templateId: string, state: RoutineChange): RepRangeInput | null
  *  rutina aún no pide) queda propuesto; idempotente por rutina, ejercicio y último entreno */
 export function refreshCodeRoutineProposals(userId: number, hevyUserId: string, timeZone: string, now: number): void {
   const today = localDate(now, timeZone);
-  // solo las que usa (si hace sus entrenos desde rutinas): las viejas no piden cambios
-  const used = new Set(listRoutineUses(userId, new Date(now - ROTATION_DAYS * DAY_MS)).map((use) => use.routineId));
   const routines = listHevyRoutines(userId);
+  // solo las del ciclo que sigue o, sin él, las que usa (si hace sus entrenos desde rutinas): las viejas no piden cambios
+  const cycle = (getActiveCycle(userId)?.routineIds ?? []).filter((id) => routines.some((row) => row.id === id));
+  const used = new Set(cycle.length ? cycle : listRoutineUses(userId, new Date(now - ROTATION_DAYS * DAY_MS)).map((use) => use.routineId));
   const inUse = routines.filter((row) => used.has(row.id));
   const targets = (inUse.length ? inUse : routines).flatMap((row) => {
     const routine = row.updatedAt ? parseRoutine(row.payloadJson) : null;
@@ -161,20 +163,25 @@ export function refreshCodeRoutineProposals(userId: number, hevyUserId: string, 
   saveCodeRoutineProposals(userId, hevyUserId, candidates, [...applying]);
 }
 
-/** la próxima sesión: la que eligió el titular (mientras siga en pie), la que sigue en su programa o, sin él, la rutina en rotación que más lleva sin hacerse,
+/** las rutinas que el titular puede elegir (la próxima sesión, un ciclo): las que jevi sabe leer */
+export const routineOptions = (userId: number): RoutineOption[] =>
+  listHevyRoutines(userId)
+    .filter((row) => parseRoutine(row.payloadJson))
+    .map((row) => ({ id: row.id, title: oneLine(row.title, AGENT_TEXT_MAX.name) ?? '' }));
+
+/** la próxima sesión: la que eligió el titular (mientras siga en pie), la que toca en el ciclo que sigue o, sin él, la rutina en rotación que más lleva sin hacerse,
  *  con el consejo de cada ejercicio (el rango, el de esa rutina); null sin elegir y sin entrenos recientes hechos desde una rutina que siga en hevy. y las que puede elegir */
 export function nextSession(userId: number, timeZone: string, now: number): NextSessionResponse {
   const today = localDate(now, timeZone);
   const rows = listHevyRoutines(userId);
   const routines = new Map(rows.map((row) => [row.id, row]));
-  const options = rows.filter((row) => parseRoutine(row.payloadJson)).map((row) => ({ id: row.id, title: oneLine(row.title, AGENT_TEXT_MAX.name) ?? '' }));
+  const options = routineOptions(userId);
   const uses = listRoutineUses(userId, new Date(now - (ROTATION_DAYS + 1) * DAY_MS)).flatMap(({ routineId, startTime, endTime }) =>
     startTime && routines.has(routineId) ? [{ routineId, date: localDate(startTime.getTime(), timeZone), startMs: startTime.getTime(), endMs: (endTime ?? startTime).getTime() }] : [],
   );
   const picked = rows.find((row) => row.nextPickedAt && pickStands({ routineId: row.id, atMs: row.nextPickedAt.getTime() }, uses, now))?.id ?? null;
-  const program = getActiveProgram(userId);
-  const ids = (program?.created?.routines ?? []).map((created) => created.id).filter((id) => routines.has(id));
-  const planned = !picked && program?.appliedAt ? nextInProgram(ids, uses, localDate(program.appliedAt.getTime(), timeZone), today) : null;
+  const cycle = picked ? null : getActiveCycle(userId);
+  const planned = cycle && nextInCycle(cycle.routineIds.filter((id) => options.some((option) => option.id === id)), uses, today);
   const routineId = picked ?? planned ?? nextRoutine(uses, today)?.routineId;
   const row = routineId === undefined ? null : routines.get(routineId);
   const routine = row && parseRoutine(row.payloadJson);
@@ -190,7 +197,7 @@ export function nextSession(userId: number, timeZone: string, now: number): Next
     title: oneLine(row.title, AGENT_TEXT_MAX.name) ?? '',
     picked: picked !== null,
     lastDate: last && localDate(last.getTime(), timeZone),
-    program: planned && program?.program ? program.program.name : null,
+    cycle: planned && cycle ? cycle.name : null,
     url: routineUrl(routineId),
     exercises: targets.map(({ templateId, state }) => {
       const found = advice.get(templateId);
