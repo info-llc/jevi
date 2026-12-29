@@ -11,7 +11,7 @@ import { getUser } from '../../queries/users.js';
 import { AGENT_TOOL, PROGRAM, WEEKLY, WORKOUT, type AgentToolName } from '../../constants.js';
 import type { AgentExt, AgentRun } from './host.js';
 
-export const AGENT_PROMPT_VERSION: Readonly<Record<AgentRunKind, string>> = { ping: 'ping/1', meal: 'meal/1', weekly: 'weekly/6', workout: 'workout/5', program: 'program/1' };
+export const AGENT_PROMPT_VERSION: Readonly<Record<AgentRunKind, string>> = { ping: 'ping/1', meal: 'meal/1', weekly: 'weekly/7', workout: 'workout/6', program: 'program/1' };
 // el input con el que onResult re-encola un turno que acabó sin su artefacto: lo escribe jevi, no el titular
 export const AGENT_REQUEUE_INPUT = 'jevi:requeue';
 
@@ -86,11 +86,15 @@ const reportParts = (facts: PromptFacts, next: string, about: readonly string[])
   [
     `   - focus: one sentence with the single change that would help most ${next}. The user sees it on their home screen, so it must make sense on its own.`,
     ...about,
-    '   - scores: one per anchor of the bundle (move it more than one point away from the anchor only with a delta_reason).',
+    '   - scores: one per anchor of the bundle (move it more than one point away from the anchor only with a delta_reason, an internal note that the user never sees).',
     `   - findings (up to ${WEEKLY_EVAL_LIMITS.findings}) and recommendations (up to ${WEEKLY_EVAL_LIMITS.recommendations}, the most important first), each with its area (training, nutrition, body or recovery) and the ids of the bundle fields it rests on as evidence. Each recommendation is concrete and has a measurable success metric.${has(facts, AGENT_TOOL.getExerciseHistory) ? ' A training one is about the whole workout or the week: the days, the sets per muscle, the effort, the rest, the order or an easier week.' : ''}`,
   ].join('\n');
 
 const SAFE_TONE = 'Keep the tone of a supportive coach focused on general wellness: no diagnoses, no medical advice, no judgement about the body.';
+
+// la revisión es de jevi: ni un agente que opina sobre jevi ni dos puntuaciones que comparar
+export const ONE_VOICE_RULE =
+  "You write as jevi: the user reads this as jevi's own review. The bundle's scores and advice and your conclusions are one voice, so where you see something differently, write only your conclusion. Never name jevi in your texts, never compare your scores or advice with the ones you received, and don't talk about yourself or how the review was made (an agent, a reviewer, the tools, the bundle, the anchors). The one exception: if data you needed did not load, say once, in the summary, which data the review is missing.";
 
 // lo que falta por registrar se dice una vez, en el resumen
 export const MISSING_ONCE_RULE =
@@ -134,6 +138,7 @@ const weeklySteps = (facts: PromptFacts): string =>
     ]
       .filter(Boolean)
       .join('\n'),
+    ONE_VOICE_RULE,
     has(facts, AGENT_TOOL.getExerciseHistory) ? WHOLE_TRAINING_RULE : '',
     weeklyMissing(facts),
     askRule(facts, AGENT_TOOL.submitEvaluation),
@@ -155,6 +160,7 @@ const workoutSteps = (facts: PromptFacts): string =>
       reportParts(facts, 'next time they do this workout', WORKOUT_ABOUT),
       lintRules(WORKOUT.maxAttempts),
     ].join('\n'),
+    ONE_VOICE_RULE,
     WHOLE_TRAINING_RULE,
     MISSING_ONCE_RULE,
     askRule(facts, AGENT_TOOL.submitWorkoutEvaluation),

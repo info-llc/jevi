@@ -333,7 +333,7 @@ Rules:
 6. **Clarify.** At most one question; without `ask_user`, it rides on the card.
 7. **Confirm.** The user confirms or edits. Corrections update priors and aliases, and an item set confirmed 3 times becomes a saved-meal suggestion.
 
-**Evaluator lint** rejects unknown evidence ids, numbers more than 1% off the bundle, scores more than ±1 from their anchor without a `delta_reason`, more than 6 recommendations or one without a success metric, and none about training when the bundle has it (3 attempts). `onResult` requeues once if the artifact is missing, then fails visibly.
+**Evaluator lint** rejects unknown evidence ids, numbers more than 1% off the bundle, scores more than ±1 from their anchor without a `delta_reason`, more than 6 recommendations or one without a success metric, none about training when the bundle has it, a finding or recommendation resting only on missing data, and any text naming jevi: a review speaks as jevi (3 attempts). `onResult` requeues once if the artifact is missing, then fails visibly.
 
 **Scheduling.** `choose` orders meal > ping > workout > program > weekly, with daily quotas of 30 meals, 3 workouts, 3 programs and 3 weekly (Monday, button, redo) per user. jevi never reads, schedules on or displays claude.ai plan `limits`; the runner's local runsPerDay ceiling throttles.
 

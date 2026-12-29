@@ -26,7 +26,8 @@ export const WEEKLY_EVAL_LIMITS = { focus: 160, summary: 900, training: 900, tex
 export const REVIEW_AREAS = ['training', 'nutrition', 'body', 'recovery'] as const;
 export type ReviewArea = (typeof REVIEW_AREAS)[number];
 
-// la puntuación del agente junto al ancla de código que movió (como mucho ±1 sin delta_reason)
+// la puntuación del agente junto al ancla de código que movió (como mucho ±1 sin delta_reason). el ancla y el
+// motivo son un registro interno: para el titular, la puntuación es la de jevi
 export interface WeeklyScore {
   dimension: AnchorDimension;
   score: number;
