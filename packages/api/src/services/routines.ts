@@ -12,13 +12,13 @@ import {
   DEFAULT_TIMEZONE,
   localDate,
   type ExerciseAdvice,
-  type NextSession,
+  type NextSessionResponse,
   type RoutineChange,
   type RoutineChangeProposal,
   type RoutineFailure,
   type RoutineProposalView,
 } from '@jevi/contracts';
-import { nextInProgram, nextRoutine, ROTATION_DAYS, routineAdvice, type RepRangeInput } from '@jevi/metrics';
+import { nextInProgram, nextRoutine, pickStands, ROTATION_DAYS, routineAdvice, type RepRangeInput } from '@jevi/metrics';
 import { getHevyConnection, getHevyRoutine, HevyUnlinkedError, listHevyRoutines, probeRoutineOwners } from '../queries/hevy.js';
 import {
   createAgentRoutineProposal,
@@ -33,7 +33,7 @@ import {
   type NewRoutineProposal,
   type RoutineOutcome,
 } from '../queries/routines.js';
-import { listRoutineUses } from '../queries/metrics.js';
+import { lastRoutineUse, listRoutineUses } from '../queries/metrics.js';
 import { getActiveProgram } from '../queries/program.js';
 import { getUser } from '../queries/users.js';
 import { config } from '../config.js';
@@ -161,31 +161,35 @@ export function refreshCodeRoutineProposals(userId: number, hevyUserId: string, 
   saveCodeRoutineProposals(userId, hevyUserId, candidates, [...applying]);
 }
 
-/** la próxima sesión: la que sigue en su programa o, sin él, la rutina en rotación que más lleva sin hacerse, con el consejo de cada ejercicio (el rango, el de
- *  esa rutina); null sin entrenos recientes hechos desde una rutina que siga en hevy */
-export function nextSession(userId: number, timeZone: string, now: number): NextSession | null {
+/** la próxima sesión: la que eligió el titular (mientras siga en pie), la que sigue en su programa o, sin él, la rutina en rotación que más lleva sin hacerse,
+ *  con el consejo de cada ejercicio (el rango, el de esa rutina); null sin elegir y sin entrenos recientes hechos desde una rutina que siga en hevy. y las que puede elegir */
+export function nextSession(userId: number, timeZone: string, now: number): NextSessionResponse {
   const today = localDate(now, timeZone);
-  const routines = new Map(listHevyRoutines(userId).map((row) => [row.id, row]));
-  const uses = listRoutineUses(userId, new Date(now - (ROTATION_DAYS + 1) * DAY_MS)).flatMap(({ routineId, startTime }) =>
-    startTime && routines.has(routineId) ? [{ routineId, date: localDate(startTime.getTime(), timeZone), startMs: startTime.getTime() }] : [],
+  const rows = listHevyRoutines(userId);
+  const routines = new Map(rows.map((row) => [row.id, row]));
+  const options = rows.filter((row) => parseRoutine(row.payloadJson)).map((row) => ({ id: row.id, title: oneLine(row.title, AGENT_TEXT_MAX.name) ?? '' }));
+  const uses = listRoutineUses(userId, new Date(now - (ROTATION_DAYS + 1) * DAY_MS)).flatMap(({ routineId, startTime, endTime }) =>
+    startTime && routines.has(routineId) ? [{ routineId, date: localDate(startTime.getTime(), timeZone), startMs: startTime.getTime(), endMs: (endTime ?? startTime).getTime() }] : [],
   );
+  const picked = rows.find((row) => row.nextPickedAt && pickStands({ routineId: row.id, atMs: row.nextPickedAt.getTime() }, uses, now))?.id ?? null;
   const program = getActiveProgram(userId);
   const ids = (program?.created?.routines ?? []).map((created) => created.id).filter((id) => routines.has(id));
-  const planned = program?.appliedAt ? nextInProgram(ids, uses, localDate(program.appliedAt.getTime(), timeZone), today) : null;
-  const routineId = planned ?? nextRoutine(uses, today)?.routineId;
+  const planned = !picked && program?.appliedAt ? nextInProgram(ids, uses, localDate(program.appliedAt.getTime(), timeZone), today) : null;
+  const routineId = picked ?? planned ?? nextRoutine(uses, today)?.routineId;
   const row = routineId === undefined ? null : routines.get(routineId);
   const routine = row && parseRoutine(row.payloadJson);
-  if (!routineId || !routine) return null;
-  const done = uses.filter((use) => use.routineId === routineId).map((use) => use.date).sort();
+  if (!routineId || !routine) return { next: null, routines: options };
+  const last = lastRoutineUse(userId, routineId);
   const targets = [...new Set(routine.exercises.map((exercise) => exercise.exercise_template_id))].map((templateId) => {
     const state = exerciseState(routine, templateId)!;
     return { templateId, range: rangeOf(templateId, state), state };
   });
   const advice = new Map(routineAdvice(adviceHistory(userId, timeZone, today), today, targets).map((found) => [found.target.templateId, found.advice]));
-  return {
+  const next = {
     routineId,
     title: oneLine(row.title, AGENT_TEXT_MAX.name) ?? '',
-    lastDate: done.at(-1) ?? null,
+    picked: picked !== null,
+    lastDate: last && localDate(last.getTime(), timeZone),
     program: planned && program?.program ? program.program.name : null,
     url: routineUrl(routineId),
     exercises: targets.map(({ templateId, state }) => {
@@ -204,6 +208,7 @@ export function nextSession(userId: number, timeZone: string, now: number): Next
       };
     }),
   };
+  return { next, routines: options };
 }
 
 const outcome = (status: RoutineOutcome['status'], failure: RoutineFailure | null = null, routine: WritableRoutine | null = null, verified = false): RoutineOutcome => ({

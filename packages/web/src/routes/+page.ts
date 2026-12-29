@@ -16,7 +16,7 @@ export const load: PageLoad = async ({ depends, parent }) => {
     Promise.all([api.day(today()), api.weights(), api.savedMeals(), metricsApi.week(currentWeek()), metricsApi.goal(), trains ? api.hevyWorkouts() : null, trains ? metricsApi.next() : null, api.latestReview(), trains ? api.routineProposals() : null]),
   );
   if (!loaded && !readonly) redirect(HTTP_TEMPORARY_REDIRECT, SETUP_PATH);
-  if (!loaded) return { day: null, weights: [], savedMeals: [], week: null, goal: null, workouts: null, next: null, review: null, proposals: [] };
+  if (!loaded) return { day: null, weights: [], savedMeals: [], week: null, goal: null, workouts: null, next: null, routines: [], review: null, proposals: [] };
   const [day, weights, savedMeals, week, goal, workouts, session, { review }, changes] = loaded;
-  return { day, weights: weights.entries, savedMeals: savedMeals.meals, week, goal, workouts: workouts?.workouts ?? null, next: session?.next ?? null, review, proposals: changes?.writes ? changes.proposals.filter((proposal) => proposal.routineId === session?.next?.routineId) : [] };
+  return { day, weights: weights.entries, savedMeals: savedMeals.meals, week, goal, workouts: workouts?.workouts ?? null, next: session?.next ?? null, routines: session?.routines ?? [], review, proposals: changes?.writes ? changes.proposals.filter((proposal) => proposal.routineId === session?.next?.routineId) : [] };
 };

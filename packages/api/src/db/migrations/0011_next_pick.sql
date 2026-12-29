@@ -1,0 +1,1 @@
+ALTER TABLE `hevy_routine` ADD `next_picked_at` integer;

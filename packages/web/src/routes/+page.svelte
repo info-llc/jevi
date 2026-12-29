@@ -52,7 +52,8 @@
     </div>
     <div class="column">
       {#if data.review}<ReviewFocus review={data.review} />{/if}
-      {#if data.next}<NextSession next={data.next} proposals={data.proposals} readonly={data.readonly} />{:else if days}<NextLoads ready={readyToRaise(fields?.advice.map((f) => f.value) ?? [])} />{/if}
+      {#if data.next || (data.routines.length && !data.readonly)}<NextSession next={data.next} routines={data.routines} proposals={data.proposals} readonly={data.readonly} />{/if}
+      {#if !data.next && days}<NextLoads ready={readyToRaise(fields?.advice.map((f) => f.value) ?? [])} />{/if}
       <WeightCard entries={data.weights} trend={fields?.weight?.value ?? null} slope={fields?.weightSlope?.value ?? null} readonly={data.readonly} />
       {#if data.savedMeals.length && !data.readonly}
         <section class="card">

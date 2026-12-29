@@ -415,11 +415,20 @@ export const listRecentHevyWorkoutIds = (userId: number, limit: number): string[
 
 export const listHevyRoutines = (userId: number) =>
   getDb()
-    .select({ id: hevyRoutine.id, title: hevyRoutine.title, updatedAt: hevyRoutine.updatedAt, payloadJson: hevyRoutine.payloadJson })
+    .select({ id: hevyRoutine.id, title: hevyRoutine.title, updatedAt: hevyRoutine.updatedAt, payloadJson: hevyRoutine.payloadJson, nextPickedAt: hevyRoutine.nextPickedAt })
     .from(hevyRoutine)
     .where(eq(hevyRoutine.userId, userId))
     .orderBy(hevyRoutine.title)
     .all();
+
+/** la rutina que el titular quiere hacer la próxima vez, en lugar de la anterior; null, ninguna */
+export const pickHevyRoutine = (userId: number, id: string | null, at = new Date()): void => {
+  getDb()
+    .update(hevyRoutine)
+    .set({ nextPickedAt: sql`case when ${hevyRoutine.id} = ${id} then ${at.getTime()} end` })
+    .where(eq(hevyRoutine.userId, userId))
+    .run();
+};
 
 export const getHevyRoutine = (userId: number, id: string) =>
   getDb()

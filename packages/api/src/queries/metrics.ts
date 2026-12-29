@@ -1,6 +1,6 @@
 // lecturas del titular para el motor de métricas: entrenos vivos de hevy con su payload, plantillas, rutinas (sus
 // rangos de repeticiones), ingesta confirmada por día y la completitud declarada. cada fila lleva su hevy_derived
-import { and, asc, count, eq, gte, isNotNull, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 import { CONFIRMED_MEAL } from '@jevi/contracts';
 import { getDb } from '../db/connection.js';
 import { dayLog, hevyRoutine, hevyTemplate, hevyWorkout, meal, mealItem } from '../db/schema.js';
@@ -17,10 +17,20 @@ export const listMetricsWorkouts = (userId: number, since: Date) =>
 // con qué rutina se hizo cada entreno desde `since` (los que salieron de una)
 export const listRoutineUses = (userId: number, since: Date) =>
   getDb()
-    .select({ routineId: sql<string>`json_extract(${hevyWorkout.payloadJson}, '$.routine_id')`, startTime: hevyWorkout.startTime })
+    .select({ routineId: sql<string>`json_extract(${hevyWorkout.payloadJson}, '$.routine_id')`, startTime: hevyWorkout.startTime, endTime: hevyWorkout.endTime })
     .from(hevyWorkout)
     .where(and(eq(hevyWorkout.userId, userId), isNull(hevyWorkout.deletedAt), gte(hevyWorkout.startTime, since), sql`json_valid(${hevyWorkout.payloadJson})`, sql`json_extract(${hevyWorkout.payloadJson}, '$.routine_id') is not null`))
     .all();
+
+/** cuándo se hizo una rutina por última vez, de todo el historial */
+export const lastRoutineUse = (userId: number, routineId: string): Date | null =>
+  getDb()
+    .select({ startTime: hevyWorkout.startTime })
+    .from(hevyWorkout)
+    .where(and(eq(hevyWorkout.userId, userId), isNull(hevyWorkout.deletedAt), sql`json_valid(${hevyWorkout.payloadJson})`, sql`json_extract(${hevyWorkout.payloadJson}, '$.routine_id') = ${routineId}`))
+    .orderBy(desc(hevyWorkout.startTime))
+    .limit(1)
+    .get()?.startTime ?? null;
 
 export const listMetricsTemplates = (userId: number) =>
   getDb()

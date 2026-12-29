@@ -442,7 +442,7 @@ export interface ExerciseHistory {
 }
 
 // ---------- próxima sesión (solo para la web) ----------
-// la rutina en rotación que lleva más tiempo sin hacerse, con lo que hacer en cada ejercicio; sin consejo, lo que pide
+// la rutina que eligió el titular o la que toca (en su programa o en rotación), con lo que hacer en cada ejercicio; sin consejo, lo que pide
 // la rutina
 export interface NextExercise {
   templateId: string;
@@ -456,15 +456,27 @@ export interface NextExercise {
 export interface NextSession {
   routineId: string;
   title: string;
-  // null: una de su programa que aún no ha hecho
+  // la eligió el titular
+  picked: boolean;
+  // null: aún no la ha hecho
   lastDate: string | null;
   // el programa del que sale, si lo sigue
   program: string | null;
   url: string;
   exercises: NextExercise[];
 }
+export interface RoutineOption {
+  id: string;
+  title: string;
+}
 export interface NextSessionResponse {
   next: NextSession | null;
+  // las que puede elegir
+  routines: RoutineOption[];
+}
+/** PUT /api/metrics/next; null vuelve a la que toca */
+export interface NextSessionRequest {
+  routineId: string | null;
 }
 
 // ---------- tendencias por semana (solo para la web: ningún agente las lee) ----------
