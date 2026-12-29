@@ -2,7 +2,7 @@
 // bundle de la semana o del entreno): cada id de evidencia es un campo
 // del bundle enviado; cada ancla lleva su puntuación, a ±1 del código o con delta_reason; las
 // recomendaciones, hasta su tope y con su métrica de éxito, con alguna de entreno si el bundle lo trae; la
-// semanal con entrenos los repasa en conjunto (training); ninguna observación ni recomendación se apoya solo en lo que falta por registrar; y cada número citado está en lo enviado (a un 1 % o redondeado),
+// semanal con entrenos los repasa en conjunto (training); ninguna observación ni recomendación se apoya solo en lo que falta por registrar; ningún texto nombra a jevi, que es quien habla; y cada número citado está en lo enviado (a un 1 % o redondeado),
 // salvo los enteros pequeños sin decimales. el texto llega en nfkc (lo que se guarda es lo que se miró), limpio y con su
 // tope: sin dígitos no ascii ni separadores de miles (1.000, 1,000 o 1 000 no son un 1). los problemas no llevan
 // valores: la ruta del campo, un código y, en un número, su ordinal dentro de ese texto
@@ -45,6 +45,7 @@ export const LINT_ISSUES = [
   'missing_metric',
   'missing_training',
   'only_missing',
+  'third_person',
   'number',
   'separator',
   'digits',
@@ -77,6 +78,7 @@ const NON_ASCII_DIGIT_RE = /(?![0-9])\p{Nd}/u;
 const NFKC = 'NFKC';
 const EPSILON = 1e-9;
 const ANCHOR_SLACK = 1;
+const OWN_NAME_RE = /\bjevi\b/i;
 const LOGGING: AnchorDimension = 'logging';
 
 const isField = (node: unknown): node is Field<unknown> => typeof node === 'object' && node !== null && 'id' in node && 'value' in node;
@@ -165,6 +167,9 @@ export function lintNumbers(path: string, value: string, citable: Citable): Lint
   return issues;
 }
 
+/** quien habla es jevi: un texto que la nombra habla de ella como de otro */
+export const lintVoice = (path: string, value: string): LintIssue[] => (OWN_NAME_RE.test(value) ? [{ path, code: 'third_person' }] : []);
+
 /** el texto de una evaluación o una propuesta como se guarda: en nfkc y limpio, con su tope */
 export const lintableText = (raw: string, max: number, clean = oneLine): string => clean(raw.normalize(NFKC), max) ?? '';
 
@@ -177,7 +182,7 @@ export function lintEvaluation<S extends string>(input: EvaluationInput, sent: L
   const text = (path: string, raw: string, max: number, clean = oneLine, emptyCode: LintIssueCode = 'empty'): string => {
     const value = lintableText(raw, max, clean);
     if (!value) issues.push({ path, code: emptyCode });
-    issues.push(...lintNumbers(path, value, citable));
+    issues.push(...lintNumbers(path, value, citable), ...lintVoice(path, value));
     return value;
   };
   const evidence = (path: string, list: readonly string[]): string[] => {
