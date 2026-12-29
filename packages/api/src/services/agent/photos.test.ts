@@ -28,7 +28,7 @@ after(cleanup);
 // lo que tarda de sobra una subida sin turnos (una fila y un stat): con turnos, sigue esperando al borrado
 const RACE_WAIT_MS = 50;
 
-const estimateOf = (userId: number) => createMealEstimate(userId, { localDate: '2026-12-14', slot: 'lunch', input: 'photo', inputText: null }).id;
+const estimateOf = (userId: number) => createMealEstimate(userId, { localDate: '2026-12-14', slot: 'lunch', goal: 'log', input: 'photo', inputText: null }).id;
 // una foto con otros bytes (el almacén no vuelve a mirarlos): su propio blob
 const imageOf = (bytes: number[]): PreparedImage => ({ ...prepareMealPhoto(PHOTO.bytes), bytes: Buffer.from(bytes), sha256: createHash('sha256').update(Buffer.from(bytes)).digest('hex') });
 
@@ -74,7 +74,7 @@ test('un borrado de blob y una subida con los mismos bytes no se cruzan: el blob
 test('una propuesta que nadie confirma ni descarta caduca a los 7 días y su foto se borra 30 días después', async () => {
   const user = testUser('photos-stale');
   const now = Date.now();
-  const EMPTY: MealProposal = { items: [], totals: { kcal: 0, protein: 0, carbs: 0, fat: 0, fiber: null, sugars: null, satFat: null, salt: null, alcohol: null }, question: null, warnings: [] };
+  const EMPTY: MealProposal = { items: [], totals: { kcal: 0, protein: 0, carbs: 0, fat: 0, fiber: null, sugars: null, satFat: null, salt: null, alcohol: null }, question: null, warnings: [], foods: [], name: null, servings: null, cookedWeightG: null };
   const proposed = (photo: number[], touchedAt: number) => {
     const id = estimateOf(user.userId);
     saveMealProposal(user.userId, id, EMPTY, { model: null, provider: null });

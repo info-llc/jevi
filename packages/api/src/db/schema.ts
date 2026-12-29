@@ -16,6 +16,7 @@ import {
   HEVY_CONNECTION_STATUSES,
   ITEM_SOURCES,
   LOCALES,
+  MEAL_ESTIMATE_GOALS,
   MEAL_ESTIMATE_STATUSES,
   MEAL_INPUT_KINDS,
   MEAL_ITEM_BASES,
@@ -287,6 +288,8 @@ export const userFood = sqliteTable(
     ean: text('ean'),
     servingG: real('serving_g'),
     ...nutrientColumns(),
+    // sus nutrientes los estimó la ia (ni etiqueta ni dichos por el titular); editarlo a mano quita la marca
+    estimated: integer('estimated', { mode: 'boolean' }).notNull().default(false),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
   },
@@ -467,6 +470,8 @@ export const mealEstimate = sqliteTable(
     userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     localDate: text('local_date').notNull(),
     slot: text('slot', { enum: MEAL_SLOTS }).notNull(),
+    // registrarla en su día o guardarla en la biblioteca (comida, receta o alimentos)
+    goal: text('goal', { enum: MEAL_ESTIMATE_GOALS }).notNull().default('log'),
     input: text('input', { enum: MEAL_INPUT_KINDS }).notNull(),
     // lo que escribió o dictó el titular, recortado y sin caracteres de control
     inputText: text('input_text'),
@@ -479,7 +484,7 @@ export const mealEstimate = sqliteTable(
     proposal: text('proposal', { mode: 'json' }).$type<MealProposal>(),
     aiModel: text('ai_model'),
     aiProvider: text('ai_provider'),
-    // la comida que salió al confirmar
+    // la comida registrada al confirmar (nada si se guardó en la biblioteca)
     mealId: integer('meal_id').references(() => meal.id, { onDelete: 'set null' }),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),

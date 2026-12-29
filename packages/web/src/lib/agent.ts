@@ -1,6 +1,6 @@
 // utilidades de la ui de agentes: textos de error, nombres de proveedor, la etiqueta «generado por ia», el sondeo
 // mientras el ordenador del titular trabaja y los pasos de su feed en vivo
-import type { AgentError, AgentStatusResponse, AiLabel, MealGramBasis, MealProposalWarning } from '@jevi/contracts';
+import type { AgentError, AgentStatusResponse, AiLabel, MealEstimateGoal, MealGramBasis, MealProposalWarning, NewFoodOrigin } from '@jevi/contracts';
 import { m } from '$lib/paraglide/messages';
 
 // mientras algo espera al ordenador del titular (una estimación, el ping, una máquina nueva)
@@ -91,6 +91,20 @@ export const BASIS_LABELS: Record<MealGramBasis, () => string> = {
   portion: m.estimate_basis_portion,
   visual: m.estimate_basis_visual,
   typical: m.estimate_basis_typical,
+};
+
+// para qué se pide: su nombre, qué se escribe y qué hace confirmar
+export const GOAL_TEXT: Record<MealEstimateGoal, { label: () => string; describe: () => string; confirm: () => string }> = {
+  log: { label: m.estimate_goal_log, describe: m.estimate_text, confirm: m.estimate_confirm },
+  meal: { label: m.estimate_goal_meal, describe: m.estimate_text_meal, confirm: m.estimate_save_meal },
+  recipe: { label: m.estimate_goal_recipe, describe: m.estimate_text_recipe, confirm: m.estimate_save_recipe },
+  food: { label: m.estimate_goal_food, describe: m.estimate_text_food, confirm: m.estimate_save_food },
+};
+
+export const ORIGIN_LABELS: Record<NewFoodOrigin, () => string> = {
+  label: m.estimate_origin_label,
+  stated: m.estimate_basis_stated,
+  estimated: m.food_estimated,
 };
 
 export const WARNING_LABELS: Record<MealProposalWarning['code'], () => string> = {

@@ -2,14 +2,14 @@
 // que la confirma. las transiciones son condicionales (de un estado abierto): una propuesta tardía no reabre una
 // estimación ya confirmada, descartada o caducada
 import { and, desc, eq, inArray, lt } from 'drizzle-orm';
-import { MEAL_ESTIMATE_OPEN, type MealEstimateStatus, type MealInputKind, type MealProposal, type MealSlot } from '@jevi/contracts';
+import { MEAL_ESTIMATE_OPEN, type MealEstimateGoal, type MealEstimateStatus, type MealInputKind, type MealProposal, type MealSlot } from '@jevi/contracts';
 import { getDb } from '../db/connection.js';
 import { mealEstimate, type MealEstimateRow } from '../db/schema.js';
-import { createMeal, type NewMeal, type NewMealItem } from './meals.js';
 
 export interface NewMealEstimate {
   localDate: string;
   slot: MealSlot;
+  goal: MealEstimateGoal;
   input: MealInputKind;
   inputText: string | null;
 }
@@ -102,19 +102,21 @@ export const setMealEstimateModel = (userId: number, id: number, model: string):
     .run();
 };
 
-// registra la comida y cierra la propuesta en una transacción; null si ya no estaba propuesta
-export const confirmMealEstimate = (userId: number, id: number, newMeal: NewMeal, items: readonly NewMealItem[]): number | null =>
+// cierra la propuesta y escribe lo confirmado en una transacción: `write` devuelve la comida que registró (null si
+// guardó en la biblioteca) y lo que lance deshace todo; false si ya no estaba propuesta
+export const confirmMealEstimate = (userId: number, id: number, write: () => number | null): boolean =>
   getDb().transaction((tx) => {
     const open = tx
       .update(mealEstimate)
       .set({ status: 'confirmed', updatedAt: new Date() })
       .where(and(eq(mealEstimate.userId, userId), eq(mealEstimate.id, id), eq(mealEstimate.status, 'proposed')))
       .run().changes;
-    if (!open) return null;
-    const mealId = createMeal(userId, newMeal, items);
-    tx.update(mealEstimate)
-      .set({ mealId })
-      .where(and(eq(mealEstimate.userId, userId), eq(mealEstimate.id, id)))
-      .run();
-    return mealId;
+    if (!open) return false;
+    const mealId = write();
+    if (mealId !== null)
+      tx.update(mealEstimate)
+        .set({ mealId })
+        .where(and(eq(mealEstimate.userId, userId), eq(mealEstimate.id, id)))
+        .run();
+    return true;
   });

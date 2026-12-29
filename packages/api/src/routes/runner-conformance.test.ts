@@ -65,7 +65,7 @@ const driver: ConformanceDriver = {
     const { userId } = users[user];
     const requires = opts.requires ? { requires: [...opts.requires] } : {};
     if (!opts.attachment) return runnerHost.runs.create({ userId, kind: 'weekly', ...requires, ext: { subjectKind: 'week', subjectId: null } }).publicId;
-    const estimate = createMealEstimate(userId, { localDate: DAY, slot: 'lunch', input: 'photo', inputText: null });
+    const estimate = createMealEstimate(userId, { localDate: DAY, slot: 'lunch', goal: 'log', input: 'photo', inputText: null });
     await savePhoto(userId, estimate.id);
     const run = runnerHost.runs.create({ userId, kind: 'meal', ...requires, ext: { subjectKind: 'meal_estimate', subjectId: estimate.id } });
     setMealEstimateRun(userId, estimate.id, run.id);
@@ -159,7 +159,7 @@ test('duckhunt-runner de verdad con un claude capaz: reclama el ping y la comida
     writeFileSync(config, JSON.stringify({ version: 2, label: 'jevi-conformance', platforms: { jevi: platform } }), { mode: 0o600 });
 
     const ping = runnerHost.runs.create({ userId: user.userId, kind: 'ping', ext: { subjectKind: null, subjectId: null } }).publicId;
-    const estimate = createMealEstimate(user.userId, { localDate: DAY, slot: 'lunch', input: 'photo', inputText: null });
+    const estimate = createMealEstimate(user.userId, { localDate: DAY, slot: 'lunch', goal: 'log', input: 'photo', inputText: null });
     await savePhoto(user.userId, estimate.id);
     const mealRun = runnerHost.runs.create({ userId: user.userId, kind: 'meal', requires: [V0_FEATURE.attachments], ext: { subjectKind: 'meal_estimate', subjectId: estimate.id } });
     setMealEstimateRun(user.userId, estimate.id, mealRun.id);

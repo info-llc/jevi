@@ -1,6 +1,6 @@
 // utilidades de la ui de comida y peso: el día local del navegador, la comida por defecto según la hora, etiquetas
 // de comidas, estados y orígenes, y formato de números en el idioma del titular
-import { localDate, type DayStatus, type FoodSource, type ItemSource, type MealSlot, type Nutrients, type WeightSource } from '@jevi/contracts';
+import { localDate, MAX_ITEM_KCAL, MEAL_LIBRARY_ERRORS, NUTRITION_ERRORS, type DayStatus, type FoodHit, type FoodSource, type ItemSource, type MealSlot, type Nutrients, type WeightSource } from '@jevi/contracts';
 import { m } from '$lib/paraglide/messages';
 import { getLocale } from '$lib/i18n';
 import { DATE_PARAM, FOOD_PATH } from '$lib/paths';
@@ -49,6 +49,21 @@ export const SOURCE_LABELS: Record<ItemSource | FoodSource, () => string> = {
   manual: m.source_manual,
 };
 
+/** de dónde sale un alimento, con la marca de uno propio que estimó la ia */
+export const sourceText = ({ source, estimated }: { source: ItemSource; estimated?: FoodHit['estimated'] }): string =>
+  estimated ? `${SOURCE_LABELS[source]()} · ${m.food_estimated()}` : SOURCE_LABELS[source]();
+
+const FOOD_ERROR_TEXT: Readonly<Record<string, () => string>> = {
+  [NUTRITION_ERRORS.tooMuchEnergy]: () => m.food_too_much_energy({ max: MAX_ITEM_KCAL }),
+  [NUTRITION_ERRORS.unknownFood]: m.food_unknown,
+  [NUTRITION_ERRORS.duplicateEan]: m.userfood_duplicate,
+  [NUTRITION_ERRORS.rateLimited]: m.rate_limited,
+  [MEAL_LIBRARY_ERRORS.libraryFull]: m.library_full,
+  [MEAL_LIBRARY_ERRORS.tooManyItems]: m.saved_meal_too_many,
+};
+/** el texto de un código de error de la api de comida; null si no es de los suyos */
+export const foodErrorText = (code: string | null | undefined): string | null => (code && FOOD_ERROR_TEXT[code]?.()) || null;
+
 export const WEIGHT_SOURCE_LABELS: Record<WeightSource, () => string> = {
   manual: m.weight_source_manual,
   hevy: m.weight_source_hevy,
@@ -79,6 +94,21 @@ export interface NutrientDraft {
 }
 
 export const emptyDraft = (): NutrientDraft => ({ kcal: '', protein: '', carbs: '', fat: '', fiber: '' });
+
+const draftText = (value: number | null): string => (value === null ? '' : String(Math.round(value * 100) / 100));
+export const nutrientsToDraft = ({ kcal, protein, carbs, fat, fiber }: Nutrients): NutrientDraft => ({
+  kcal: draftText(kcal),
+  protein: draftText(protein),
+  carbs: draftText(carbs),
+  fat: draftText(fat),
+  fiber: draftText(fiber),
+});
+
+/** los nutrientes con lo tecleado encima: lo que el formulario no enseña (azúcares, sal…) se queda; null si algo no vale */
+export function withDraft(nutrients: Nutrients, draft: NutrientDraft): Nutrients | null {
+  const edited = draftToNutrients(draft);
+  return edited && { ...nutrients, kcal: edited.kcal, protein: edited.protein, carbs: edited.carbs, fat: edited.fat, fiber: edited.fiber };
+}
 
 // kcal y macros obligatorios y no negativos, fibra opcional; null si algo no vale
 export function draftToNutrients(draft: NutrientDraft): Nutrients | null {

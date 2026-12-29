@@ -62,7 +62,7 @@ flowchart LR
 ```
 
 Principles:
-1. **Code computes, agents interpret.** Macros, e1RM, TDEE, targets and progression proposals are pure functions. Agents map words and photos to food-DB ids, explain and propose.
+1. **Code computes, agents interpret.** Macros, e1RM, TDEE, targets and progression proposals are pure functions. Agents map words and photos to food-DB ids, explain and propose. One exception (2026-12-29): a food no database has, whose per-100 g values the agent copies from a label or the user, or estimates, marked as an estimate and checked in code.
 2. **Runner only.** The server never calls an AI provider. Agent output enters only as drafts or proposals through validated MCP tools, and the user confirms every change.
 3. **Deterministic paths never need an agent.** A judge with no runner gets a complete app.
 4. **Tenant isolation is the top invariant.** Every query takes `ownerId`, the MCP principal comes only from a run-bound token, a runner serves only the user who paired and confirmed it, and Juan's runner serves only Juan's accounts.
@@ -328,10 +328,10 @@ Rules:
 1. **Input.** The client re-encodes to JPEG (1568 px). `prepareImage` allows only JPEG, PNG and WebP; HEIC, HEIF and AVIF get an i18n "convert or retake". It strips metadata, guards dimensions and hashes, and only the stripped bytes are kept. The parser resolves the clear segments first.
 2. **Draft and run.** jevi creates the draft and `rh_run(kind=meal)`, which requires attachments when there is a photo.
 3. **Context.** `get_meal_context` returns time, slot, recent meals, aliases and priors.
-4. **Items.** `{est, low, high}` grams with a basis. Only ids from `agent_food_ref` are accepted.
+4. **Items.** `{est, low, high}` grams with a basis. Only ids from `agent_food_ref` are accepted, or `new:<n>` for a food described in the proposal.
 5. **Propose.** `propose_meal` validates with zod, computes macros in code, and returns warnings or `isError` so the agent can retry.
 6. **Clarify.** At most one question; without `ask_user`, it rides on the card.
-7. **Confirm.** The user confirms or edits. Corrections update priors and aliases, and an item set confirmed 3 times becomes a saved-meal suggestion.
+7. **Confirm.** The user confirms or edits, to log it on the day or to save a meal, a recipe or their own foods. Corrections update priors and aliases, and an item set confirmed 3 times becomes a saved-meal suggestion.
 
 **Evaluator lint** rejects unknown evidence ids, numbers more than 1% off the bundle, scores more than ±1 from their anchor without a `delta_reason`, more than 6 recommendations or one without a success metric, and none about training when the bundle has it (3 attempts). `onResult` requeues once if the artifact is missing, then fails visibly.
 

@@ -1,6 +1,6 @@
 // estimar comidas con el agente del titular (/api/meal-estimates): las del día (estimando, propuestas, caducadas),
-// pedir una por texto, dictado o foto, confirmar las líneas que se queda (se registra como cualquier comida) o
-// descartarla. todo bajo el consentimiento de salud; pedir, además, bajo el de ia y con un runner confirmado. la foto
+// pedir una por texto, dictado o foto para registrarla o guardarla (comida, receta o alimentos), confirmar lo que se
+// queda o descartarla. todo bajo el consentimiento de salud; pedir, además, bajo el de ia y con un runner confirmado. la foto
 // llega en multipart con su propio tope de cuerpo, tras la sesión (el de 1 MiB de /api la exime), y antes de leerlo
 // se miran lo barato (runner, consentimiento y cupo) y el tope de subidas del titular
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
@@ -10,6 +10,8 @@ import {
   AGENT_ERRORS,
   DEFAULT_LOCALE,
   DEFAULT_TIMEZONE,
+  MAX_NEW_FOODS,
+  MEAL_ESTIMATE_GOALS,
   MEAL_INPUT_MAX_CHARS,
   MEAL_PHOTO_FIELD,
   MEAL_SLOTS,
@@ -22,15 +24,18 @@ import {
 import { dayLogView } from '../services/meals.js';
 import { confirmMealEstimateItems, discardMealEstimate, listDayEstimates, mealEstimateAllowed, requestMealEstimate } from '../services/agent/meal-estimates.js';
 import { WindowLimiter } from '../rate-limit.js';
-import { idSchema, localDateSchema } from './nutrition-schemas.js';
-import { AGENT_ERROR_STATUS, API_ERRORS, HTTP_STATUS, MAX_ITEM_GRAMS, MAX_MEAL_ITEMS, MEAL_PHOTO } from '../constants.js';
+import { gramsSchema, idSchema, libraryGrams, libraryName, localDateSchema, servingsSchema, userFoodSchema } from './nutrition-schemas.js';
+import { AGENT_ERROR_STATUS, API_ERRORS, HTTP_STATUS, MAX_MEAL_ITEMS, MEAL_PHOTO } from '../constants.js';
 import { requireHealthConsent } from './guards.js';
 import type { AppEnv } from '../app-env.js';
 
+// una pestaña de antes de guardar en la biblioteca no manda goal: registra
+const goalSchema = z.enum(MEAL_ESTIMATE_GOALS).default('log');
 const requestSchema = z
   .object({
     localDate: localDateSchema,
     slot: z.enum(MEAL_SLOTS),
+    goal: goalSchema,
     input: z.enum(MEAL_TEXT_INPUT_KINDS),
     text: z.string().trim().min(1).max(MEAL_INPUT_MAX_CHARS),
   })
@@ -39,15 +44,22 @@ const photoFieldsSchema = z
   .object({
     localDate: localDateSchema,
     slot: z.enum(MEAL_SLOTS),
+    goal: goalSchema,
     text: z.string().trim().max(MEAL_INPUT_MAX_CHARS).optional(),
   })
   .strict();
+const indexSchema = (max: number) => z.number().int().min(0).max(max);
+// qué hace falta según lo que se pidió lo mira el servicio contra la propuesta
 const confirmSchema = z
   .object({
-    items: z
-      .array(z.object({ index: z.number().int().min(0).max(MAX_MEAL_ITEMS), grams: z.number().finite().positive().max(MAX_ITEM_GRAMS) }).strict())
-      .min(1)
-      .max(MAX_MEAL_ITEMS),
+    items: z.array(z.object({ index: indexSchema(MAX_MEAL_ITEMS), grams: gramsSchema }).strict()).max(MAX_MEAL_ITEMS),
+    foods: z
+      .array(userFoodSchema.extend({ index: indexSchema(MAX_NEW_FOODS) }))
+      .max(MAX_NEW_FOODS)
+      .default([]),
+    name: libraryName.optional(),
+    servings: servingsSchema.optional(),
+    cookedWeightG: libraryGrams.nullish(),
   })
   .strict();
 const CONFIRM_ERRORS = {
@@ -56,6 +68,9 @@ const CONFIRM_ERRORS = {
   invalid: [API_ERRORS.invalid, HTTP_STATUS.badRequest],
   unknown_food: [API_ERRORS.unknownFood, HTTP_STATUS.unprocessable],
   too_much_energy: [API_ERRORS.tooMuchEnergy, HTTP_STATUS.unprocessable],
+  too_many_items: [API_ERRORS.tooManyItems, HTTP_STATUS.unprocessable],
+  library_full: [API_ERRORS.libraryFull, HTTP_STATUS.conflict],
+  duplicate_ean: [API_ERRORS.duplicateEan, HTTP_STATUS.conflict],
 } as const;
 
 const invalid = (c: Context<AppEnv>) => c.json({ error: API_ERRORS.invalid }, HTTP_STATUS.badRequest);
@@ -92,7 +107,8 @@ estimates.post('/photo', photoGate, bodyLimit({ maxSize: MEAL_PHOTO.bodyBytes, o
   const fields = photoFieldsSchema.safeParse(rest);
   if (!(photo instanceof File) || !fields.success) return invalid(c);
   const text = fields.data.text || null;
-  const request = { localDate: fields.data.localDate, slot: fields.data.slot, input: 'photo' as const, text, photo: new Uint8Array(await photo.arrayBuffer()) };
+  const { localDate, slot, goal } = fields.data;
+  const request = { localDate, slot, goal, input: 'photo' as const, text, photo: new Uint8Array(await photo.arrayBuffer()) };
   return accepted(c, await requestMealEstimate(c.get('user').id, request, Date.now()));
 });
 

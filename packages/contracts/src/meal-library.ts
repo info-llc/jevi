@@ -1,7 +1,7 @@
 // recetas, comidas guardadas y el texto de una comida: lo que el titular reutiliza para registrar más rápido. una
 // receta es un alimento más (recipe:<id>) que se registra por raciones; sus nutrientes salen en código de la foto de
 // cada ingrediente
-import { GRAMS_PER_100, scaleNutrients, sumNutrients, type FoodHit, type FoodRef, type FoodSource, type MealItemView, type MealSlot, type Nutrients } from './nutrition.js';
+import { GRAMS_PER_100, scaleNutrients, sumNutrients, type FoodHit, type FoodRef, type FoodSource, type MealItemInput, type MealItemView, type MealSlot, type Nutrients } from './nutrition.js';
 
 export const MEAL_LIBRARY_LIMITS = {
   nameChars: 120,
@@ -82,12 +82,8 @@ export function recipeNutrition(items: readonly Pick<RecipeItemView, 'grams' | '
   };
 }
 
-// guarda lo registrado ese día en ese momento (las líneas con la foto de sus nutrientes)
-export interface SavedMealCreateRequest {
-  name: string;
-  localDate: string;
-  slot: MealSlot;
-}
+// guarda lo registrado ese día en ese momento (las líneas con la foto de sus nutrientes) o unas líneas sin registrarlas
+export type SavedMealCreateRequest = { name: string; slot: MealSlot } & ({ localDate: string } | { items: MealItemInput[] });
 
 export interface SavedMeal {
   id: number;

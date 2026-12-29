@@ -1,7 +1,7 @@
-// comidas guardadas del titular (/api/saved-meals): listar, guardar lo registrado un día en un momento, borrar y
-// volver a registrar una de un toque (responde el día en que se registró)
+// comidas guardadas del titular (/api/saved-meals): listar, guardar lo registrado un día en un momento (o unas
+// líneas sin registrarlas), borrar y volver a registrar una de un toque (responde el día en que se registró)
 import { Hono, type Context } from 'hono';
-import { DEFAULT_TIMEZONE, type DayLogResponse, type SavedMeal, type SavedMealsResponse } from '@jevi/contracts';
+import { DEFAULT_LOCALE, DEFAULT_TIMEZONE, type DayLogResponse, type SavedMeal, type SavedMealsResponse } from '@jevi/contracts';
 import { deleteSavedMeal, listSavedMeals } from '../queries/saved-meals.js';
 import { dayLogView } from '../services/meals.js';
 import { logSavedMeal, saveMeal, savedMealView } from '../services/saved-meals.js';
@@ -14,6 +14,8 @@ const SAVE_ERRORS = {
   not_found: [API_ERRORS.notFound, HTTP_STATUS.notFound],
   library_full: [API_ERRORS.libraryFull, HTTP_STATUS.conflict],
   too_many_items: [API_ERRORS.tooManyItems, HTTP_STATUS.unprocessable],
+  unknown_food: [API_ERRORS.unknownFood, HTTP_STATUS.unprocessable],
+  too_much_energy: [API_ERRORS.tooMuchEnergy, HTTP_STATUS.unprocessable],
 } as const;
 
 const invalid = (c: Context<AppEnv>) => c.json({ error: API_ERRORS.invalid }, HTTP_STATUS.badRequest);
@@ -27,7 +29,8 @@ savedMeals.get('/', (c) => c.json<SavedMealsResponse>({ meals: listSavedMeals(c.
 savedMeals.post('/', async (c) => {
   const body = savedMealSchema.safeParse(await c.req.json().catch(() => null));
   if (!body.success) return invalid(c);
-  const result = saveMeal(c.get('user').id, body.data);
+  const user = c.get('user');
+  const result = saveMeal(user.id, body.data, user.locale ?? DEFAULT_LOCALE);
   if (!('error' in result)) return c.json<SavedMeal>(result, HTTP_STATUS.created);
   const [error, status] = SAVE_ERRORS[result.error];
   return c.json({ error }, status);

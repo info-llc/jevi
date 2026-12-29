@@ -37,9 +37,10 @@ export const userFoodView = (row: UserFoodRow): UserFood => ({
   ean: row.ean,
   servingG: row.servingG,
   per100: pickNutrients(row),
+  estimated: row.estimated,
 });
 
-const userHit = (row: UserFoodRow): FoodHit => ({ ref: foodRef('user', row.id), source: 'user', name: row.name, brand: row.brand, per100: pickNutrients(row) });
+const userHit = (row: UserFoodRow): FoodHit => ({ ref: foodRef('user', row.id), source: 'user', name: row.name, brand: row.brand, per100: pickNutrients(row), ...(row.estimated && { estimated: true }) });
 
 // una receta como alimento: sus nutrientes por 100 g y su ración salen de la foto de sus ingredientes
 function recipeFood({ recipe, items }: RecipeWithItems): { hit: FoodHit; servingG: number } {
