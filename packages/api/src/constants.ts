@@ -17,7 +17,7 @@ import {
   type Goal,
 } from '@jevi/contracts';
 
-export const VERSION = '26w53i';
+export const VERSION = '26w53j';
 export const APP_NAME = 'jevi';
 
 // cookies __Host-: solo https, path / y sin domain, así ningún subdominio hermano de *.mier.info las planta
@@ -257,14 +257,13 @@ export const AUDIT_ACTIONS = [
   'runner.pair',
   'runner.confirm',
   'runner.unpair',
-  // una estimación pedida: el cupo diario cuenta estas, que ninguna purga borra (retirar y volver a dar el
-  // consentimiento no lo reinicia)
+  // una estimación pedida (como las demás del audit, ninguna purga la borra)
   'ai.estimate',
-  // una revisión semanal pedida (el botón o el lunes): su cupo, como el de las estimaciones
+  // una revisión semanal pedida (el botón o el lunes)
   'ai.weekly',
-  // la evaluación de un entreno pedida (el botón o tras sincronizarse uno nuevo): su cupo
+  // la evaluación de un entreno pedida (el botón o tras sincronizarse uno nuevo)
   'ai.workout',
-  // un programa pedido: su cupo
+  // un programa pedido
   'ai.program',
   // el titular marcó una salida de la ia como problemática (el control «informar» de su tarjeta)
   'ai.report',
@@ -367,7 +366,7 @@ export const AGENT_ERROR_STATUS = {
 } as const satisfies Record<AgentError, number>;
 // la foto de una comida (@platform/media): tope por lado (la web manda MEAL_PHOTO_CLIENT_PX), el cuerpo multipart que
 // acepta su ruta (la foto y sus campos), cuánto vive tras cerrar su estimación (plan §12) y las subidas por titular
-// (rechazadas incluidas: el cupo diario solo cuenta las aceptadas)
+// (rechazadas incluidas)
 export const MEAL_PHOTO = {
   maxPx: 4096,
   bodyBytes: MEAL_PHOTO_MAX_BYTES + 64 * 1024,
@@ -514,19 +513,15 @@ export const AGENT_QUESTIONS_PER_RUN = 1;
 // las últimas tools de jevi que enseña el feed en vivo de un run
 export const AGENT_FEED_LIMIT = 40;
 
-// cupos por titular: estimaciones de comida en 24 h y pings por hora
-export const MEAL_ESTIMATE_DAILY_QUOTA = 30;
-export const MEAL_ESTIMATE_QUOTA_WINDOW_MS = 24 * 60 * 60_000;
 // una propuesta de comida que nadie confirma ni descarta caduca a los 7 días (su foto sigue MEAL_PHOTO.retentionMs)
 export const MEAL_ESTIMATE_STALE_MS = 7 * 24 * 60 * 60_000;
+// pings por titular y hora. lo demás que pide a su agente no tiene tope: corre en su ordenador y con su cuenta
 export const PING_LIMIT = { max: 5, windowMs: 60 * 60_000 } as const;
 
-// la revisión semanal (plan §9): tres por titular en 24 h (el lunes, el botón y repetir una; contadas en el audit), el lunes desde las
+// la revisión semanal (plan §9): el lunes desde las
 // 06:00 de su zona (el tick lo mira cada 30 min), las evaluaciones previas que ve el agente, sus intentos de
 // submit_evaluation y los cambios de rutina por evaluación
 export const WEEKLY = {
-  dailyQuota: 3,
-  quotaWindowMs: 24 * 60 * 60_000,
   tickMs: 30 * 60_000,
   mondayHour: 6,
   priorEvaluations: 4,
@@ -535,18 +530,15 @@ export const WEEKLY = {
   maxAttempts: 3,
   routineChanges: 3,
 } as const;
-// la evaluación de un entreno (j6b): tres por titular en 24 h (cada entreno nuevo, el botón y repetir una; contadas en el audit),
-// la petición fija solo para un entreno empezado tras pedirla y hace menos de freshMs, las evaluaciones previas que ve
+// la evaluación de un entreno (j6b): la petición fija solo para un entreno empezado tras pedirla y hace menos de freshMs, las evaluaciones previas que ve
 // el agente y sus intentos de submit_workout_evaluation
 export const WORKOUT = {
-  dailyQuota: 3,
-  quotaWindowMs: 24 * 60 * 60_000,
   freshMs: 24 * 60 * 60_000,
   priorEvaluations: 3,
   maxAttempts: 3,
 } as const;
-// un programa de entreno: tres pedidos por titular en 24 h y los intentos de submit_program
-export const PROGRAM = { dailyQuota: 3, quotaWindowMs: 24 * 60 * 60_000, maxAttempts: 5 } as const;
+// un programa de entreno: los intentos de submit_program
+export const PROGRAM = { maxAttempts: 5 } as const;
 // el lint de una evaluación: un número citado vale si está a un 1 % de uno del bundle (o es uno suyo redondeado), y
 // los enteros pequeños (días, series, puntuaciones) no se comprueban
 export const WEEKLY_LINT = { tolerance: 0.01, freeIntegerMax: 10 } as const;

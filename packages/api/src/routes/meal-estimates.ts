@@ -2,7 +2,7 @@
 // pedir una por texto, dictado o foto para registrarla o guardarla (receta o alimentos), confirmar lo que se
 // queda o descartarla. todo bajo el consentimiento de salud; pedir, además, bajo el de ia y con un runner confirmado. la foto
 // llega en multipart con su propio tope de cuerpo, tras la sesión (el de 1 MiB de /api la exime), y antes de leerlo
-// se miran lo barato (runner, consentimiento y cupo) y el tope de subidas del titular
+// se miran lo barato (runner y consentimiento) y el tope de subidas del titular
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
@@ -22,7 +22,7 @@ import {
   type MealEstimateView,
 } from '@jevi/contracts';
 import { dayLogView } from '../services/meals.js';
-import { confirmMealEstimateItems, discardMealEstimate, listDayEstimates, mealEstimateAllowed, requestMealEstimate } from '../services/agent/meal-estimates.js';
+import { agentReady, confirmMealEstimateItems, discardMealEstimate, listDayEstimates, requestMealEstimate } from '../services/agent/meal-estimates.js';
 import { WindowLimiter } from '../rate-limit.js';
 import { gramsSchema, idSchema, libraryGrams, libraryName, localDateSchema, servingsSchema, userFoodSchema } from './nutrition-schemas.js';
 import { AGENT_ERROR_STATUS, API_ERRORS, HTTP_STATUS, MAX_MEAL_ITEMS, MEAL_PHOTO } from '../constants.js';
@@ -80,8 +80,8 @@ const photoTooLarge = (c: Context<AppEnv>) => c.json({ error: AGENT_ERRORS.photo
 const uploadLimiter = new WindowLimiter(MEAL_PHOTO.uploadLimit.max, MEAL_PHOTO.uploadLimit.windowMs);
 const photoGate: MiddlewareHandler<AppEnv> = async (c, next) => {
   const userId = c.get('user').id;
-  const allowed = mealEstimateAllowed(userId, Date.now());
-  if ('error' in allowed) return c.json({ error: allowed.error }, AGENT_ERROR_STATUS[allowed.error]);
+  const ready = agentReady(userId);
+  if ('error' in ready) return c.json({ error: ready.error }, AGENT_ERROR_STATUS[ready.error]);
   if (!uploadLimiter.take(String(userId))) return c.json({ error: AGENT_ERRORS.quota }, AGENT_ERROR_STATUS.quota);
   await next();
 };

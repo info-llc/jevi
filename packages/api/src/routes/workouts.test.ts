@@ -1,6 +1,6 @@
 // la evaluación de un entreno contra el host falso: de punta a punta (pedirla por su id en el cuerpo, el run con su
 // prompt y sus tools, el bundle enviado con su hash, el lint rechazando ids y números inventados, informar), idempotente
-// por entreno y con cupo diario, la puerta de ia de hevy (bajo none solo el responsable; sin hevy conectado,
+// por entreno y sin tope, la puerta de ia de hevy (bajo none solo el responsable; sin hevy conectado,
 // tampoco; bajo on_demand solo el botón), el re-encolado, el fallo a la vista y su reapertura con el botón, las
 // evaluaciones previas, un run que se queda sin la puerta en cola, el feed en vivo y una pregunta al titular
 import assert from 'node:assert/strict';
@@ -14,7 +14,6 @@ import { syntheticHistory } from '@jevi/metrics';
 import app from '../app.js';
 import { getDb } from '../db/connection.js';
 import { auditLog, hevyWorkout } from '../db/schema.js';
-import { recordAudit } from '../queries/audit.js';
 import { listHevyWorkouts } from '../queries/hevy.js';
 import { getWorkoutEvaluation } from '../queries/workout.js';
 import type { AgentExt } from '../services/agent/host.js';
@@ -38,7 +37,6 @@ process.env.HEVY_AI_APPROVAL = 'standing';
 const host: AgentTestHost = env.host;
 
 const WEEKS = 6;
-const DAY_MS = 86_400_000;
 const REPORTED_MODEL = 'claude-sonnet-4-5';
 const TOOL_PREFIX = `mcp__${AGENT_MCP.serverName}__`;
 const today = () => localDate(Date.now(), DEFAULT_TIMEZONE);
@@ -52,13 +50,6 @@ const statusOf = async (token: string, query = '') => (await (await app.request(
 const requestWorkout = (token: string, workoutId: string) => send(token, 'POST', '/api/workouts/evaluations', { workoutId });
 const audits = (userId: number, action: AuditAction) => getDb().select().from(auditLog).where(and(eq(auditLog.userId, userId), eq(auditLog.action, action))).all();
 const done = (daemon: FakeDaemon<AgentExt>, run: { id: string; segment: number }) => daemon.result(run.id, { segment: run.segment, status: V0_RESULT_STATUS.done, result: 'ok', model: REPORTED_MODEL });
-// el cupo diario ya pasó
-const ageQuota = (userId: number) =>
-  getDb()
-    .update(auditLog)
-    .set({ at: new Date(Date.now() - 2 * DAY_MS) })
-    .where(and(eq(auditLog.userId, userId), eq(auditLog.action, 'ai.workout')))
-    .run();
 
 // titular con historial de hevy (conexión activa), ia y una máquina confirmada; sus entrenos, del más reciente al más antiguo
 async function workoutUser(sub: string, { daemon = true, hevy = true } = {}) {
@@ -88,7 +79,7 @@ test('de punta a punta: el run lee el bundle del entreno, el lint rechaza lo inv
   const view = (await requested.json()) as WorkoutEvaluationView;
   assert.deepEqual([view.workoutId, view.trigger, view.status, view.evaluation, view.live, view.question], [workoutId, 'button', 'evaluating', null, true, null]);
   assert.equal(((await (await requestWorkout(user.token, workoutId!)).json()) as WorkoutEvaluationView).id, view.id, 'el mismo entreno devuelve la misma');
-  assert.equal(audits(user.userId, 'ai.workout').length, 1, 'y no gasta cupo');
+  assert.equal(audits(user.userId, 'ai.workout').length, 1, 'y no pide otra');
 
   const { run, token, principal } = await claim(host, user.daemon!);
   assert.deepEqual([principal.run!.kind, principal.run!.subjectKind, principal.run!.hevyDerived], ['workout', 'workout', true], 'su sujeto es de hevy: nace marcado');
@@ -130,8 +121,7 @@ test('de punta a punta: el run lee el bundle del entreno, el lint rechaza lo inv
   const late = await callTool(host, token, AGENT_TOOL.submitWorkoutEvaluation, valid);
   assert.equal(late.ok, false, 'informada (y el token revocado): ya no cambia');
 
-  // la siguiente, pasado el cupo, ve la anterior
-  ageQuota(user.userId);
+  // la siguiente ve la anterior
   assert.equal((await requestWorkout(user.token, user.workouts[1]!)).status, 202);
   const next = await claim(host, user.daemon!);
   const prior = await callTool(host, next.token, AGENT_TOOL.getPriorWorkoutEvaluations);
@@ -142,7 +132,7 @@ test('de punta a punta: el run lee el bundle del entreno, el lint rechaza lo inv
   assert.deepEqual([again.id, again.status, again.evaluation, again.redoable], [view.id, 'evaluating', null, false], 'repetida desde cero');
 });
 
-test('pedirla: el id del entreno va en el cuerpo, cupo diario, sin runner a la vista', async () => {
+test('pedirla: el id del entreno va en el cuerpo, sin tope diario, sin runner a la vista', async () => {
   const user = await workoutUser('workout-request');
   assert.equal((await send(user.token, 'POST', '/api/workouts/evaluations', {})).status, 400);
   assert.equal((await send(user.token, 'POST', '/api/workouts/evaluations', { workoutId: 'x'.repeat(65) })).status, 400);
@@ -161,13 +151,13 @@ test('pedirla: el id del entreno va en el cuerpo, cupo diario, sin runner a la v
   };
   assert.equal((await requestWorkout(user.token, user.workouts[0]!)).status, 500);
   host.runs.create = create;
-  assert.equal(audits(user.userId, 'ai.workout').length, 0, 'un run que no se crea no gasta el cupo');
+  assert.equal(audits(user.userId, 'ai.workout').length, 0, 'un run que no se crea no cuenta como pedido');
   assert.equal(getWorkoutEvaluation(user.userId, (await statusOf(user.token)).evaluations[0]!.id)?.status, 'failed');
   assert.equal((await requestWorkout(user.token, user.workouts[0]!)).status, 202, 'y el botón la reabre');
-  Array.from({ length: WORKOUT.dailyQuota - 1 }, () => recordAudit(user.userId, 'ai.workout'));
-  const quota = await requestWorkout(user.token, user.workouts[1]!);
-  assert.deepEqual([quota.status, await quota.json()], [429, { error: 'quota' }]);
-  assert.equal(audits(user.userId, 'ai.workout').length, WORKOUT.dailyQuota);
+  getDb().update(hevyWorkout).set({ deletedAt: null }).where(owned(deleted!)).run();
+  const rest = user.workouts.filter((id) => id !== user.workouts[0] && id !== bare);
+  for (const id of rest) assert.equal((await requestWorkout(user.token, id)).status, 202, 'todos los que haga falta');
+  assert.equal(audits(user.userId, 'ai.workout').length, rest.length + 1);
 
   const idle = await workoutUser('workout-no-runner', { daemon: false });
   assert.equal((await statusOf(idle.token)).blocked, 'no_runner');
@@ -183,7 +173,7 @@ test('la puerta de ia de hevy: bajo none solo el responsable; sin hevy conectado
   assert.equal((await statusOf(stranger.token)).blocked, 'hevy_gate');
   const closed = await requestWorkout(stranger.token, stranger.workouts[0]!);
   assert.deepEqual([closed.status, await closed.json()], [403, { error: 'hevy_gate' }]);
-  assert.deepEqual([audits(stranger.userId, 'ai.workout').length, host.runs.list(stranger.userId).length], [0, 0], 'ni cupo ni run');
+  assert.deepEqual([audits(stranger.userId, 'ai.workout').length, host.runs.list(stranger.userId).length], [0, 0], 'ni pedida ni run');
   const owner = await workoutUser('workout-gate-owner');
   assert.equal((await requestWorkout(owner.token, owner.workouts[0]!)).status, 202, 'el responsable sí');
 
@@ -221,7 +211,6 @@ test('sin evaluación se re-encola una vez y luego falla a la vista; el botón l
   assert.deepEqual([run.status, run.error], [RUN_STATUS.failed, AGENT_RUN_ERRORS.noEvaluation]);
   assert.equal((await statusOf(user.token)).evaluations[0]?.status, 'failed');
 
-  ageQuota(user.userId);
   const reopened = (await (await requestWorkout(user.token, user.workouts[0]!)).json()) as WorkoutEvaluationView;
   assert.deepEqual([reopened.id, reopened.status, reopened.trigger], [view.id, 'evaluating', 'button']);
   const row = getWorkoutEvaluation(user.userId, view.id)!;

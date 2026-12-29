@@ -14,8 +14,7 @@ import { addDays, AI_PROCESSING_CONSENT, DEFAULT_TIMEZONE, localDate, weekStartO
 import { syntheticHistory } from '@jevi/metrics';
 import app from '../app.js';
 import { getDb } from '../db/connection.js';
-import { consents, rhQuestion, rhRun } from '../db/schema.js';
-import { countAuditSince } from '../queries/audit.js';
+import { auditLog, consents, rhQuestion, rhRun } from '../db/schema.js';
 import { listHevyWorkouts } from '../queries/hevy.js';
 import { getWeeklyEvaluation } from '../queries/weekly.js';
 import { getWorkoutEvaluation } from '../queries/workout.js';
@@ -236,7 +235,7 @@ test('una pregunta con una url no se enseña, se cierra y no deja el run esperan
   assert.equal((await report(reporter.token)).status, 204);
   assert.equal(runRow(run.run.id).status, RUN_STATUS.canceled, 'informar cancela el run');
   assert.equal(getWorkoutEvaluation(reporter.userId, view.id)?.status, 'failed');
-  assert.equal(countAuditSince(reporter.userId, 'ai.report', new Date(0)), 1);
+  assert.equal(getDb().select().from(auditLog).where(and(eq(auditLog.userId, reporter.userId), eq(auditLog.action, 'ai.report'))).all().length, 1);
   assert.equal((await report(reporter.token)).status, 409, 'una vez');
   assert.equal((await answer(reporter.token, pending.data.questionId, 'yes')).status, 409, 'ni se contesta');
 });

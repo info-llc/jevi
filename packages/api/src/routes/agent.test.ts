@@ -16,7 +16,6 @@ import { config } from '../config.js';
 import { getDb } from '../db/connection.js';
 import { auditLog, users } from '../db/schema.js';
 import { addAgentReply } from '../queries/agent.js';
-import { recordAudit } from '../queries/audit.js';
 import { createMealEstimate, getMealEstimate, saveMealProposal, setMealEstimateRun } from '../queries/meal-estimates.js';
 import { installAgentHost, type AgentExt, type AgentPrincipal, type AgentRun } from '../services/agent/host.js';
 import { agentHooks, agentToolset } from '../services/agent/policy.js';
@@ -29,7 +28,7 @@ import { agentToolRegistry } from '../mcp/registry.js';
 import { testUser } from '../testing/hevy-env.js';
 import { agentTestEnv, callTool, claim, confirmedDaemon, connectHevyRow, grantAiConsent, PHOTO, savePhoto, SUBSCRIPTION, toolNames, type AgentTestHost } from '../testing/agent-env.js';
 import { FIXTURE_FOODS } from '../testing/nutrition-env.js';
-import { AGENT_KIND, AGENT_RUN_ERRORS, AGENT_TOOL, MEAL_ESTIMATE_DAILY_QUOTA, RUNNER_VERSION, SESSION_COOKIE, type AuditAction } from '../constants.js';
+import { AGENT_KIND, AGENT_RUN_ERRORS, AGENT_TOOL, RUNNER_VERSION, SESSION_COOKIE, type AuditAction } from '../constants.js';
 
 const env = agentTestEnv('jevi-agent-');
 after(env.cleanup);
@@ -375,17 +374,13 @@ test('el ping: get_context y reply, y el asistente enseña la respuesta sin cara
   assert.deepEqual(await (await send(user.token, 'POST', '/api/agent/ping')).json(), { error: 'quota' });
 });
 
-test('cupo de estimaciones: 30 al día, contadas en el audit (retirar y volver a dar el consentimiento no lo reinicia)', async () => {
-  const user = await agentUser('agent-quota');
-  Array.from({ length: MEAL_ESTIMATE_DAILY_QUOTA - 1 }, () => recordAudit(user.userId, 'ai.estimate'));
+test('retirar el consentimiento de ia se lleva las estimaciones; al volver a darlo, se piden otra vez', async () => {
+  const user = await agentUser('agent-withdraw-again');
   assert.equal((await requestMeal(user.token)).status, 202);
-  assert.equal(audits(user.userId, 'ai.estimate').length, MEAL_ESTIMATE_DAILY_QUOTA);
   assert.equal((await send(user.token, 'POST', '/api/consents/withdraw', { kind: 'ai_processing' })).status, 204);
   grantAiConsent(user.userId);
   assert.deepEqual(await estimatesOf(user.token), [], 'la purga se llevó las estimaciones');
-  const res = await requestMeal(user.token);
-  assert.equal(res.status, 429);
-  assert.deepEqual(await res.json(), { error: 'quota' });
+  assert.equal((await requestMeal(user.token)).status, 202);
 });
 
 test('la simulación de vinculación solo existe con el host falso de desarrollo', async () => {

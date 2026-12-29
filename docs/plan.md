@@ -321,7 +321,7 @@ Rules:
 | `ping` | wizard, after machine confirmation | haiku / low | 2 min · 1 h | `get_context`, `reply` |
 | `meal` | photo/text/voice submit | sonnet / low | 5 min · 6 h | `propose_meal` |
 | `weekly` | opt-in Monday 06:00 or button | opus / high | 20 min · 48 h | `weekly_eval/3`, `propose_targets`, gated `propose_routine_change`, ≤6 recommendations |
-| `workout` (SHOULD) | opt-in, code-gated, ≤3/day | sonnet / high | 15 min · 48 h | `workout_eval/3` |
+| `workout` (SHOULD) | opt-in, code-gated | sonnet / high | 15 min · 48 h | `workout_eval/3` |
 | `program` | button | opus / high | 20 min · 48 h | `program/1` (exercises, sets, reps; code sets the loads), created in Hevy once approved |
 
 **Meal pipeline:**
@@ -335,7 +335,7 @@ Rules:
 
 **Evaluator lint** rejects unknown evidence ids, numbers more than 1% off the bundle, scores more than ±1 from their anchor without a `delta_reason`, more than 6 recommendations or one without a success metric, none about training when the bundle has it, a finding or recommendation resting only on missing data, and any text naming jevi: a review speaks as jevi (3 attempts). `onResult` requeues once if the artifact is missing, then fails visibly.
 
-**Scheduling.** `choose` orders meal > ping > workout > program > weekly, with daily quotas of 30 meals, 3 workouts, 3 programs and 3 weekly (Monday, button, redo) per user. jevi never reads, schedules on or displays claude.ai plan `limits`; the runner's local runsPerDay ceiling throttles.
+**Scheduling.** `choose` orders meal > ping > workout > program > weekly, with no quota: each user runs them on their own client and account. jevi never reads, schedules on or displays claude.ai plan `limits`; the runner's local runsPerDay ceiling throttles.
 
 **Prompts and output.** Versioned, self-contained prompts (user settings load) in English, with output in `users.locale`. Prose renders as plain text, and every AI card shows "AI-generated · <model> via your runner (<provider>)" plus a report control.
 
