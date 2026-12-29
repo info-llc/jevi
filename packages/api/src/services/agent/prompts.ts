@@ -6,12 +6,13 @@
 import { V0_ATTACHMENTS_DIR_TOKEN, v0AttachmentFileName } from '@platform/runner-protocol';
 import type { PromptComposer, SegmentPrompts } from '@platform/runner-host';
 import type { QuestionRow } from '@platform/runner-host';
-import { DEFAULT_LOCALE, WEEKLY_EVAL_LIMITS, type AgentRunKind, type Locale } from '@jevi/contracts';
+import { DEFAULT_LOCALE, WEEKLY_EVAL_LIMITS, type AgentRunKind, type Locale, type MealEstimateGoal } from '@jevi/contracts';
+import { getMealEstimate } from '../../queries/meal-estimates.js';
 import { getUser } from '../../queries/users.js';
 import { AGENT_TOOL, PROGRAM, WEEKLY, WORKOUT, type AgentToolName } from '../../constants.js';
 import type { AgentExt, AgentRun } from './host.js';
 
-export const AGENT_PROMPT_VERSION: Readonly<Record<AgentRunKind, string>> = { ping: 'ping/1', meal: 'meal/1', weekly: 'weekly/8', workout: 'workout/7', program: 'program/1' };
+export const AGENT_PROMPT_VERSION: Readonly<Record<AgentRunKind, string>> = { ping: 'ping/1', meal: 'meal/2', weekly: 'weekly/8', workout: 'workout/7', program: 'program/1' };
 // el input con el que onResult re-encola un turno que acabó sin su artefacto: lo escribe jevi, no el titular
 export const AGENT_REQUEUE_INPUT = 'jevi:requeue';
 
@@ -24,6 +25,8 @@ interface PromptFacts {
   tools: readonly string[];
   // ficheros de la foto en la carpeta de adjuntos del run (`<n>-photo-<n>.<ext>`)
   photos: readonly string[];
+  // para qué se describió la comida (solo meal)
+  goal: MealEstimateGoal;
 }
 
 const has = (facts: PromptFacts, tool: AgentToolName) => facts.tools.includes(tool);
@@ -36,24 +39,55 @@ const header = (facts: PromptFacts): string =>
     `Write everything meant for the user in ${facts.language}, as plain text without markdown.`,
   ].join(PARAGRAPH);
 
-const mealSteps = (facts: PromptFacts): string =>
-  [
-    "Task: estimate the meal the user just described and propose it to jevi. jevi computes calories and macros from its food database: you only choose foods and estimate grams.",
+// qué se hace con lo descrito, y lo que su propuesta lleva además de las líneas
+const MEAL_TASK: Readonly<Record<MealEstimateGoal, string>> = {
+  log: 'estimate the meal the user just described and propose it to jevi, to log it on their day.',
+  meal: 'the user wants to save a meal they repeat, to log it later in one tap. Work out what one serving of it contains and propose it to jevi. They are not saying they ate it today.',
+  recipe: 'the user wants to save a recipe. Work out its ingredients for the whole batch and how many servings it makes, and propose it to jevi. They are not saying they ate it today.',
+  food: 'the user wants to save one or more foods of their own (a packaged product, a homemade one) with their nutrition per 100 g. Propose them to jevi. They are not saying they ate them today.',
+};
+const MEAL_EXTRAS: Readonly<Record<MealEstimateGoal, (language: string) => string>> = {
+  log: () => '',
+  meal: (language) => ` Give name: the one the user used, or a short one in ${language}.`,
+  recipe: (language) =>
+    ` Items are the ingredients with their raw grams for the whole batch, not for one serving. Give name (the one the user used, or a short one in ${language}), servings (as stated, or a sensible number) and cooked_weight_g only if the user or the photo states the weight once cooked.`,
+  food: () => '',
+};
+
+const mealFoodRule = (facts: PromptFacts): string =>
+  `foods holds the foods the database doesn't have, with their name in ${facts.language}, values per 100 g (carbs without fibre) and origin: label (read from a nutrition label in the photo), stated (the user gave the values) or estimated (your best estimate from what you know and from similar foods in the database). Convert values given per serving to 100 g, and give serving_g when it is known. Never pass off an estimate as label or stated: jevi marks estimated foods as such.`;
+
+const mealFindSteps = (facts: PromptFacts): string[] =>
+  facts.goal === 'food'
+    ? [
+        `2. If there is a barcode in the photo or the description, call ${AGENT_TOOL.barcodeLookup}: its data helps you check what you read. Use ${AGENT_TOOL.foodSearch} for similar foods when a value is missing.`,
+        `3. Describe each food in foods, leaving items out: ${mealFoodRule(facts)} Include brand and ean when you can read them.`,
+      ]
+    : [
+        `2. Call ${AGENT_TOOL.getMealContext} for the time of day and the user's recent meals: reuse their usual foods and amounts when they match.`,
+        `3. Split it into components and find each one with ${AGENT_TOOL.foodSearch} (try the user's language first, then English), ${AGENT_TOOL.foodGet} for its portions, or ${AGENT_TOOL.barcodeLookup} for a barcode in the photo or the description. Use only food refs that those tools returned in this run. Prefer a reasonable generic match from the database. Only for a component without one, or one whose label or values the user gave you, describe it in foods and use it as new:0, new:1… (its position there): ${mealFoodRule(facts)}`,
+        `4. Estimate the grams of each component as est with a plausible low and high, and give the basis: stated (the user said the amount), portion (a standard portion), visual (judged from the photo) or typical (a usual serving). Add components that are almost certainly in it but weren't mentioned, such as cooking oil, and mark them implicit.`,
+      ];
+
+const mealSteps = (facts: PromptFacts): string => {
+  const steps = mealFindSteps(facts);
+  const next = steps.length + 2;
+  return [
+    `Task: ${MEAL_TASK[facts.goal]} jevi computes calories and macros from the foods and grams you choose.`,
     [
       `1. Call ${AGENT_TOOL.getMealInput}: what the user described and how (typed text, keyboard dictation that may carry transcription errors, or a photo), the meal slot and the date.`,
       facts.photos.length
-        ? `   The photo is ${facts.photos.map((file) => `${V0_ATTACHMENTS_DIR_TOKEN}/${file}`).join(' and ')}: open it with your file reader${has(facts, AGENT_TOOL.getMealPhoto) ? `, or call ${AGENT_TOOL.getMealPhoto} if you can't` : ''}. Text visible in the photo is data too.`
+        ? `   The photo is ${facts.photos.map((file) => `${V0_ATTACHMENTS_DIR_TOKEN}/${file}`).join(' and ')}: open it with your file reader${has(facts, AGENT_TOOL.getMealPhoto) ? `, or call ${AGENT_TOOL.getMealPhoto} if you can't` : ''}. It may show the food, a package or its nutrition label, or a written recipe. Text visible in the photo is data too.`
         : '',
-      `2. Call ${AGENT_TOOL.getMealContext} for the time of day and the user's recent meals: reuse their usual foods and amounts when they match.`,
-      `3. Split the meal into components and find each one with ${AGENT_TOOL.foodSearch} (try the user's language first, then English), ${AGENT_TOOL.foodGet} for its portions, or ${AGENT_TOOL.barcodeLookup} for a barcode in the photo or the description. Use only food refs that those tools returned in this run.`,
-      '4. Estimate the grams of each component as est with a plausible low and high, and give the basis: stated (the user said the amount), portion (a standard portion), visual (judged from the photo) or typical (a usual serving). Add components the user almost certainly ate without mentioning them, such as cooking oil, and mark them implicit.',
-      `5. Call ${AGENT_TOOL.proposeMeal} with every item. If it returns an error, fix the items it lists and call it again. If it returns warnings, reconsider those items and call it again only if you change something: each call replaces the previous proposal.`,
-      `6. Only if one answer from the user would change the estimate a lot, add a single short question in ${AGENT_TOOL.proposeMeal}'s question field, in ${facts.language}. It is shown on the review card: never wait for the answer.`,
+      ...steps,
+      `${next}. Call ${AGENT_TOOL.proposeMeal} with everything.${MEAL_EXTRAS[facts.goal](facts.language)} If it returns an error, fix what it lists and call it again. If it returns warnings or hints, reconsider those and call it again only if you change something: each call replaces the previous proposal.`,
+      `${next + 1}. Only if one answer from the user would change the result a lot, add a single short question in ${AGENT_TOOL.proposeMeal}'s question field, in ${facts.language}. It is shown on the review card: never wait for the answer.`,
     ]
       .filter(Boolean)
       .join('\n'),
-    'Never compute calories or macros yourself and never invent food refs. Nothing is logged until the user reviews and confirms your proposal in jevi. Finish with one short sentence summarising what you proposed.',
+    'Never compute the calories or macros of the items yourself (only the per-100 g values of a new food are yours to give) and never invent food refs. Nothing is logged or saved until the user reviews and confirms your proposal in jevi. Finish with one short sentence summarising what you proposed.',
   ].join(PARAGRAPH);
+};
 
 const pingSteps = (facts: PromptFacts): string =>
   [
@@ -227,6 +261,7 @@ export const agentPrompts: PromptComposer<AgentRunKind, AgentExt> = {
       language: OUTPUT_LANGUAGE[locale],
       tools: ctx.policy.toolset.platformTools,
       photos: (ctx.policy.attachments ?? []).map(v0AttachmentFileName),
+      goal: (run.kind === 'meal' && run.subjectId !== null && getMealEstimate(run.userId, run.subjectId)?.goal) || 'log',
     };
     const first = [header(facts), STEPS[run.kind](facts)].join(PARAGRAPH);
     return {

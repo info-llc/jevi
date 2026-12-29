@@ -117,3 +117,16 @@ test('las comidas guardadas de otro titular no se ven, no se borran y no se regi
   assert.equal((await send(other.token, 'POST', '/api/saved-meals', { name: 'Robo', localDate: DAY, slot: 'breakfast' })).status, 404, 'guarda solo lo suyo');
   assert.equal((await list(owner.token)).length, 1);
 });
+
+test('unas líneas sin registrar se guardan como comida y el día sigue vacío', async () => {
+  const { token } = testUser('saved-items');
+  const save = (items: unknown[], extra = {}) => send(token, 'POST', '/api/saved-meals', { name: 'Merienda', slot: 'snack', items, ...extra });
+  const res = await save([{ ref: FIXTURE_FOODS.banana, grams: 120, basis: 'portion' }]);
+  assert.equal(res.status, 201);
+  const saved = (await res.json()) as SavedMeal;
+  assert.deepEqual([saved.name, saved.slot, saved.items.map((item) => [item.ref, item.grams])], ['Merienda', 'snack', [[FIXTURE_FOODS.banana, 120]]]);
+  assert.deepEqual(((await (await get(token, `/api/days/${DAY}`)).json()) as DayLogResponse).meals, []);
+  assert.equal((await save([])).status, 400);
+  assert.equal((await save([{ ref: 'user:999999', grams: 10, basis: 'grams' }])).status, 422, 'un alimento que no es suyo');
+  assert.equal((await save([{ ref: FIXTURE_FOODS.banana, grams: 120, basis: 'portion' }], { localDate: DAY })).status, 400, 'o el día o las líneas');
+});

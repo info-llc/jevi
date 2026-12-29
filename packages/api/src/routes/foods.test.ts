@@ -109,7 +109,7 @@ test('alimentos propios: validación, ean normalizado y único por titular, y na
   assert.equal(created.ean, '0036000291452');
   assert.equal((await send(token, 'POST', '/api/foods/mine', { ...homemade, ean: '0036000291452' })).status, 409);
   assert.equal((await send(other.token, 'POST', '/api/foods/mine', { ...homemade, ean: '0036000291452' })).status, 201, 'el ean es único por titular');
-  const renamed = (await (await send(token, 'PUT', `/api/foods/mine/${created.id}`, { ...created, id: undefined, ref: undefined, name: 'Otro' })).json()) as UserFood;
+  const renamed = (await (await send(token, 'PUT', `/api/foods/mine/${created.id}`, { ...created, id: undefined, ref: undefined, estimated: undefined, name: 'Otro' })).json()) as UserFood;
   assert.equal(renamed.name, 'Otro');
   assert.deepEqual(
     ((await (await get(token, '/api/foods/mine')).json()) as { foods: UserFood[] }).foods.map((food) => food.name),

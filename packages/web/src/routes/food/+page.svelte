@@ -135,7 +135,7 @@
           </div>
         {/if}
       </section>
-      {#if data.estimates?.length}<MealEstimates estimates={data.estimates} readonly={data.readonly} />{/if}
+      {#if data.estimates?.length}<MealEstimates estimates={data.estimates} readonly={data.readonly} onSaved={(goal) => (saveNotice = goal === 'meal' ? m.saved_meal_saved() : m.estimate_saved())} />{/if}
     </div>
 
     <div class="column">

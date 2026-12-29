@@ -228,9 +228,10 @@ a {
   cursor: default;
 }
 
+/* también un input, cuyo ancho completo es más específico: sin esto ensancha la página en el móvil */
 .visually-hidden {
   position: absolute;
-  width: 1px;
+  width: 1px !important;
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);

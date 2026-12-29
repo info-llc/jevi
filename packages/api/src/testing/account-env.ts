@@ -49,7 +49,7 @@ export async function logEverything(userId: number, token: string): Promise<void
   assert.equal((await get(token, `/api/foods/barcode?ean=${SEED_EAN}`)).status, 200);
   assert.equal((await send(token, 'PUT', `/api/weights/${SEED_DAY}`, { kg: 79.5 })).status, 204);
   getDb().insert(weightEntry).values({ userId, localDate: SEED_DAY, kg: 80.1, fatPct: null, source: 'hevy', hevyDerived: true, updatedAt: new Date() }).run();
-  const estimate = createMealEstimate(userId, { localDate: SEED_DAY, slot: 'dinner', input: 'photo', inputText: 'arroz con pollo' });
+  const estimate = createMealEstimate(userId, { localDate: SEED_DAY, slot: 'dinner', goal: 'log', input: 'photo', inputText: 'arroz con pollo' });
   await mealPhotos().save(userId, estimate.id, prepareMealPhoto(PHOTO.bytes));
   runnerHost.runs.create({ userId, kind: 'meal', ext: { subjectKind: 'meal_estimate', subjectId: estimate.id } });
   recordAgentFoodRefs(userId, AGENT_RUN_ID, [FIXTURE_FOODS.chicken]);

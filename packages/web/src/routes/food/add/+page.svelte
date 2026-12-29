@@ -1,6 +1,6 @@
 <script lang="ts">
   // /food/add: un solo campo para buscar un alimento, teclear un código o escribir la comida entera, con el escáner y la
-  // foto al lado; debajo, las comidas guardadas y lo que se suele tomar en esa comida, a un toque con la cantidad de la
+  // foto al lado y describírselo a la ia; debajo, las comidas guardadas y lo que se suele tomar en esa comida, a un toque con la cantidad de la
   // última vez. cada alta se queda aquí para seguir, con deshacer. las vistas son estados del historial: atrás vuelve
   import { onMount, untrack } from 'svelte';
   import { goto, pushState, replaceState } from '$app/navigation';
@@ -15,11 +15,8 @@
   import {
     FOOD_QUERY_MAX_LENGTH,
     GRAMS_PER_100,
-    MAX_ITEM_KCAL,
-    MEAL_LIBRARY_ERRORS,
     MEAL_SLOTS,
     MEAL_TEXT_MAX_CHARS,
-    NUTRITION_ERRORS,
     type DayLogResponse,
     type FoodDetail,
     type FoodRef,
@@ -35,7 +32,7 @@
   import { api, apiErrorCode, ApiError } from '$lib/api';
   import { HTTP_BAD_REQUEST, HTTP_TOO_MANY_REQUESTS } from '$lib/constants';
   import { barcodeIn, readsAsMeal, savedMatching, type AddView } from '$lib/food-log';
-  import { dayHref, grams as gramsLabel, integer, kcal, SLOT_LABELS, SOURCE_LABELS, today } from '$lib/nutrition';
+  import { dayHref, foodErrorText, grams as gramsLabel, integer, kcal, SLOT_LABELS, sourceText, today } from '$lib/nutrition';
   import { RECIPES_PATH } from '$lib/paths';
   import { PHOTO_ACCEPT } from '$lib/runner';
   import { fuelLine } from '$lib/today';
@@ -78,13 +75,15 @@
   const text = $derived(query.trim());
   const agent = $derived(data.agent?.available ? { ready: canEstimate(data.agent) } : null);
   // sin su dato (volver a una vista con «adelante»), la búsqueda
-  const view = $derived<AddView | 'search'>(page.state.addView === 'food' && !detail ? 'search' : (page.state.addView ?? 'search'));
+  const view = $derived<AddView | 'search'>(page.state.addView === 'food' && !detail ? 'search' : (page.state.addView ?? (data.goal && agent ? 'estimate' : 'search')));
   // lo que se ve es de la última búsqueda respondida: todo cambia a la vez
   const ean = $derived(barcodeIn(found?.query ?? ''));
   const meals = $derived(found ? (found.query ? savedMatching(savedMeals, found.query) : savedMeals.slice(0, QUICK_SAVED_MEALS)) : []);
   const left = $derived(day && data.date === today() ? fuelLine('kcal', day.totals, data.targets).left : null);
   const describe = (hit: FoodSearchHit): string =>
-    hit.last ? [gramsLabel(hit.last.grams), kcal((hit.per100.kcal * hit.last.grams) / GRAMS_PER_100)].join(SEPARATOR) : `${kcal(hit.per100.kcal)} ${m.food_per_100()}${SEPARATOR}${SOURCE_LABELS[hit.source]()}`;
+    hit.last
+      ? [gramsLabel(hit.last.grams), kcal((hit.per100.kcal * hit.last.grams) / GRAMS_PER_100), ...(hit.estimated ? [m.food_estimated()] : [])].join(SEPARATOR)
+      : `${kcal(hit.per100.kcal)} ${m.food_per_100()}${SEPARATOR}${sourceText(hit)}`;
 
   // con ratón o teclado, a escribir directamente; en un móvil el teclado taparía lo reciente
   onMount(() => void (matchMedia('(pointer: fine)').matches && input?.focus()));
@@ -127,13 +126,8 @@
     try {
       await run();
     } catch (err) {
-      const code = apiErrorCode(err);
-      if (code === NUTRITION_ERRORS.tooMuchEnergy) error = m.food_too_much_energy({ max: MAX_ITEM_KCAL });
-      else if (code === NUTRITION_ERRORS.unknownFood) error = m.food_unknown();
-      else if (code === NUTRITION_ERRORS.duplicateEan) error = m.userfood_duplicate();
-      else if (code === MEAL_LIBRARY_ERRORS.libraryFull) error = m.library_full();
-      else if (code === NUTRITION_ERRORS.rateLimited) error = m.rate_limited();
-      else {
+      error = foodErrorText(apiErrorCode(err));
+      if (!error) {
         console.error(`[food] ${what} fallido:`, err);
         error = m.error_generic();
       }
@@ -153,6 +147,14 @@
   }
 
   const log = (items: MealItemInput[]) => task('registro', async () => register(await api.logMeal({ localDate: data.date, slot, items })));
+
+  const saveItems = (name: string, items: MealItemInput[]) =>
+    task('comida guardada', async () => {
+      savedMeals = [await api.saveMeal({ name, slot, items }), ...savedMeals];
+      query = '';
+      notice = m.saved_meal_saved();
+      toSearch();
+    });
 
   async function repeat(hit: FoodSearchHit, last: LoggedAmount) {
     await log([{ ref: hit.ref, grams: last.grams, basis: last.basis === 'portion' ? 'portion' : 'grams' }]);
@@ -283,6 +285,10 @@
     <button type="button" class="suggestion" onclick={() => open('text')}><Utensils size={20} aria-hidden="true" /><span><strong>{m.meal_text_read_as()}</strong><span class="muted small">{text}</span></span></button>
   {/if}
 
+  {#if agent?.ready && !ean}
+    <button type="button" class="suggestion" onclick={() => open('estimate')}><Sparkles size={20} aria-hidden="true" /><strong>{m.estimate_title()}</strong></button>
+  {/if}
+
   {#if meals.length}
     <section class="card list">
       <div class="card-head">
@@ -316,7 +322,6 @@
   {/if}
 
   <div class="others">
-    {#if text && agent?.ready}<button type="button" class="button secondary" onclick={() => open('estimate')}><Sparkles size={18} aria-hidden="true" />{m.estimate_title()}</button>{/if}
     <button type="button" class="button secondary" onclick={() => create({ name: text })}>{m.userfood_new()}</button>
     <button type="button" class="button secondary" onclick={() => open('quick')}>{m.manual_entry()}</button>
     <a class="button secondary" href={RECIPES_PATH}>{m.recipes_title()}</a>
@@ -328,11 +333,11 @@
     {/key}
   </section>
 {:else if view === 'text'}
-  <MealText {text} {busy} run={task} onLog={log}>
-    {#if agent?.ready}<button type="button" class="link" onclick={() => open('estimate')}>{m.estimate_title()}</button>{/if}
+  <MealText {text} {busy} run={task} onLog={log} onSave={saveItems}>
+    {#if agent?.ready}<button type="button" class="button secondary" onclick={() => open('estimate')}><Sparkles size={18} aria-hidden="true" />{m.estimate_title()}</button>{/if}
   </MealText>
 {:else if view === 'estimate'}
-  <EstimateForm date={data.date} {slot} {text} bind:photo ready={!!agent?.ready} onRequested={() => goto(dayHref(data.date))} />
+  <EstimateForm date={data.date} {slot} goal={data.goal ?? 'log'} {text} bind:photo ready={!!agent?.ready} onRequested={() => goto(dayHref(data.date))} />
 {:else if view === 'scan'}
   <section class="card">
     <h2>{m.barcode_scan()}</h2>

@@ -1,18 +1,18 @@
 <script lang="ts">
   // las estimaciones de ia de un día sin cerrar: la que espera a su ordenador (el día se recarga solo mientras), la
-  // propuesta para revisar y registrar, y la que caducó. nada cuenta hasta registrarla. en solo lectura (el escaparate)
+  // propuesta para revisar y registrar o guardar, y la que caducó. nada cuenta hasta confirmarla. en solo lectura (el escaparate)
   // solo se ven
   import { invalidate } from '$app/navigation';
   import Sparkles from '@lucide/svelte/icons/sparkles';
-  import type { AgentError, MealEstimateView } from '@jevi/contracts';
+  import type { AgentError, MealEstimateConfirm, MealEstimateGoal, MealEstimateView } from '@jevi/contracts';
   import { m } from '$lib/paraglide/messages';
   import { api, apiErrorCode } from '$lib/api';
-  import { AGENT_ERROR_TEXT, AGENT_POLL_MS } from '$lib/agent';
-  import { SLOT_LABELS } from '$lib/nutrition';
+  import { AGENT_ERROR_TEXT, AGENT_POLL_MS, GOAL_TEXT } from '$lib/agent';
+  import { foodErrorText, SLOT_LABELS } from '$lib/nutrition';
   import { DAY_DEPENDENCY } from '$lib/paths';
   import ProposalCard from './ProposalCard.svelte';
 
-  let { estimates, readonly }: { estimates: MealEstimateView[]; readonly: boolean } = $props();
+  let { estimates, readonly, onSaved }: { estimates: MealEstimateView[]; readonly: boolean; onSaved: (goal: MealEstimateGoal) => void } = $props();
 
   const SEPARATOR = ' · ';
 
@@ -34,17 +34,24 @@
       await invalidate(DAY_DEPENDENCY);
     } catch (err) {
       console.error(`[estimate] ${what} fallido:`, err);
-      error = AGENT_ERROR_TEXT[apiErrorCode(err) as AgentError]?.() ?? m.error_generic();
+      const code = apiErrorCode(err);
+      error = AGENT_ERROR_TEXT[code as AgentError]?.() ?? foodErrorText(code) ?? m.error_generic();
     } finally {
       busy = false;
     }
   }
+
+  const confirm = (estimate: MealEstimateView, body: MealEstimateConfirm) =>
+    run('confirmación', async () => {
+      await api.confirmMealEstimate(estimate.id, body);
+      if (estimate.goal !== 'log') onSaved(estimate.goal);
+    });
 </script>
 
 {#each estimates as estimate (estimate.id)}
   <article class="card">
     <div class="card-head">
-      <h2><Sparkles size={18} aria-hidden="true" />{SLOT_LABELS[estimate.slot]()}</h2>
+      <h2><Sparkles size={18} aria-hidden="true" />{estimate.goal === 'log' ? SLOT_LABELS[estimate.slot]() : GOAL_TEXT[estimate.goal].label()}</h2>
       {#if !readonly}
         <button type="button" class="link" disabled={busy} onclick={() => run('descarte', () => api.discardMealEstimate(estimate.id))}>{m.estimate_discard()}</button>
       {/if}
@@ -57,7 +64,7 @@
     {:else if estimate.status === 'expired'}
       <p class="notice">{estimate.proposal ? m.estimate_stale() : m.estimate_expired()}</p>
     {:else if estimate.proposal}
-      <ProposalCard {estimate} proposal={estimate.proposal} {busy} {readonly} onConfirm={(body) => run('confirmación', () => api.confirmMealEstimate(estimate.id, body))} />
+      <ProposalCard {estimate} proposal={estimate.proposal} {busy} {readonly} onConfirm={(body) => confirm(estimate, body)} />
     {/if}
   </article>
 {/each}

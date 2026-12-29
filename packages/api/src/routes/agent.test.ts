@@ -227,7 +227,7 @@ test('la propuesta avisa de raciones fuera de lo normal y rangos anchos sin rech
 
 test('onResult no usa `host`: tras un reinicio (host undefined) decide igual desde las tablas de jevi', async () => {
   const user = testUser('agent-restart');
-  const meal = createMealEstimate(user.userId, { localDate: DAY, slot: 'dinner', input: 'text', inputText: 'tortilla' });
+  const meal = createMealEstimate(user.userId, { localDate: DAY, slot: 'dinner', goal: 'log', input: 'text', inputText: 'tortilla' });
   const run = host.runs.create({ userId: user.userId, kind: 'meal', ext: { subjectKind: 'meal_estimate', subjectId: meal.id, hevyDerived: false } });
   setMealEstimateRun(user.userId, meal.id, run.id);
   const report = { segment: 1, status: V0_RESULT_STATUS.done, model: REPORTED_MODEL };
@@ -236,7 +236,7 @@ test('onResult no usa `host`: tras un reinicio (host undefined) decide igual des
   assert.deepEqual(await decide({ ...run, segment: 1 }), { action: RESULT_ACTION.requeue, input: AGENT_REQUEUE_INPUT }, 'sin propuesta: una vez más');
   assert.equal(getMealEstimate(user.userId, meal.id)?.requeued, true);
   assert.deepEqual(await decide({ ...run, segment: 2 }), { action: RESULT_ACTION.fail, error: AGENT_RUN_ERRORS.noProposal }, 'y luego falla');
-  saveMealProposal(user.userId, meal.id, { items: [], totals: { kcal: 0, protein: 0, carbs: 0, fat: 0, fiber: null, sugars: null, satFat: null, salt: null, alcohol: null }, question: null, warnings: [] }, { model: 'sonnet', provider: null });
+  saveMealProposal(user.userId, meal.id, { items: [], totals: { kcal: 0, protein: 0, carbs: 0, fat: 0, fiber: null, sugars: null, satFat: null, salt: null, alcohol: null }, question: null, warnings: [], foods: [], name: null, servings: null, cookedWeightG: null }, { model: 'sonnet', provider: null });
   assert.deepEqual(await decide({ ...run, segment: 2 }), { action: RESULT_ACTION.accept }, 'con propuesta: acepta');
   assert.equal(getMealEstimate(user.userId, meal.id)?.aiModel, REPORTED_MODEL, 'el modelo del informe');
   assert.deepEqual(await decide({ ...run, subjectId: meal.id + 1000 }), { action: RESULT_ACTION.fail, error: AGENT_RUN_ERRORS.subjectGone });
@@ -323,7 +323,7 @@ test('una foto viaja como adjunto: el run la exige, el prompt nombra el fichero 
   const noAttachments = host.pair(user.userId, { label: 'viejo' });
   host.machines.confirm(user.userId, noAttachments.machine.id);
   await noAttachments.claim({ ...SUBSCRIPTION, features: (SUBSCRIPTION.features ?? []).filter((f) => f !== V0_FEATURE.attachments) });
-  const estimate = createMealEstimate(user.userId, { localDate: DAY, slot: 'lunch', input: 'photo', inputText: null });
+  const estimate = createMealEstimate(user.userId, { localDate: DAY, slot: 'lunch', goal: 'log', input: 'photo', inputText: null });
   await savePhoto(user.userId, estimate.id);
   const created = host.runs.create({ userId: user.userId, kind: 'meal', requires: [V0_FEATURE.attachments], ext: { subjectKind: 'meal_estimate', subjectId: estimate.id, hevyDerived: false } });
   setMealEstimateRun(user.userId, estimate.id, created.id);

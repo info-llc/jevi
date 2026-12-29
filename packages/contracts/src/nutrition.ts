@@ -131,6 +131,8 @@ export interface FoodHit {
   name: string;
   brand: string | null;
   per100: Nutrients;
+  // un alimento propio cuyos nutrientes estimó la ia
+  estimated?: boolean;
 }
 
 export interface FoodDetail extends FoodHit {
@@ -189,6 +191,7 @@ export interface UserFoodInput {
 export interface UserFood extends Required<UserFoodInput> {
   id: number;
   ref: FoodRef;
+  estimated: boolean;
 }
 
 export interface UserFoodsResponse {

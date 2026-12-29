@@ -61,11 +61,12 @@ export const getUserFood = (userId: number, id: number): UserFoodRow | null =>
 export const findUserFoodByEan = (userId: number, ean: string): UserFoodRow | null =>
   getDb().select().from(userFood).where(and(eq(userFood.userId, userId), eq(userFood.ean, ean))).get() ?? null;
 
-export const createUserFood = (userId: number, input: UserFoodInput): UserFoodRow =>
+// `estimated`: los nutrientes los puso la ia
+export const createUserFood = (userId: number, input: UserFoodInput, estimated = false): UserFoodRow =>
   getDb().transaction((tx) => {
     assertFreeEan(userId, tx, input.ean);
     const now = new Date();
-    return tx.insert(userFood).values({ userId, ...columnsOf(input), createdAt: now, updatedAt: now }).returning().get();
+    return tx.insert(userFood).values({ userId, ...columnsOf(input), estimated, createdAt: now, updatedAt: now }).returning().get();
   });
 
 export const updateUserFood = (userId: number, id: number, input: UserFoodInput): UserFoodRow | null =>
@@ -74,7 +75,7 @@ export const updateUserFood = (userId: number, id: number, input: UserFoodInput)
     return (
       tx
         .update(userFood)
-        .set({ ...columnsOf(input), updatedAt: new Date() })
+        .set({ ...columnsOf(input), estimated: false, updatedAt: new Date() })
         .where(and(eq(userFood.userId, userId), eq(userFood.id, id)))
         .returning()
         .get() ?? null

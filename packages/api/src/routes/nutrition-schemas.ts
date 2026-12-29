@@ -57,7 +57,7 @@ export const userFoodSchema = z
   })
   .strict();
 
-const gramsSchema = z.number().finite().positive().max(MAX_ITEM_GRAMS);
+export const gramsSchema = z.number().finite().positive().max(MAX_ITEM_GRAMS);
 
 const itemSchema = z.union([
   z.object({ ref: foodRefSchema, grams: gramsSchema, basis: z.enum(['grams', 'portion']) }).strict(),
@@ -77,13 +77,15 @@ export const mealItemPatchSchema = z
   .strict()
   .refine((patch) => patch.grams !== undefined || patch.slot !== undefined);
 
-const libraryName = z.string().trim().min(1).max(MEAL_LIBRARY_LIMITS.nameChars);
-const libraryGrams = z.number().finite().min(MEAL_LIBRARY_LIMITS.minGrams).max(MEAL_LIBRARY_LIMITS.maxCookedWeightG);
+export const libraryName = z.string().trim().min(1).max(MEAL_LIBRARY_LIMITS.nameChars);
+export const libraryGrams = z.number().finite().min(MEAL_LIBRARY_LIMITS.minGrams).max(MEAL_LIBRARY_LIMITS.maxCookedWeightG);
+
+export const servingsSchema = z.number().finite().min(MEAL_LIBRARY_LIMITS.minServings).max(MEAL_LIBRARY_LIMITS.maxServings);
 
 export const recipeSchema = z
   .object({
     name: libraryName,
-    servings: z.number().finite().min(MEAL_LIBRARY_LIMITS.minServings).max(MEAL_LIBRARY_LIMITS.maxServings),
+    servings: servingsSchema,
     cookedWeightG: libraryGrams.nullish().transform((value) => value ?? null),
     items: z
       .array(z.object({ ref: foodRefSchema, grams: libraryGrams }).strict())
@@ -93,7 +95,10 @@ export const recipeSchema = z
   .strict();
 
 const slotOfDay = { localDate: localDateSchema, slot: z.enum(MEAL_SLOTS) };
-export const savedMealSchema = z.object({ name: libraryName, ...slotOfDay }).strict();
+export const savedMealSchema = z.union([
+  z.object({ name: libraryName, ...slotOfDay }).strict(),
+  z.object({ name: libraryName, slot: z.enum(MEAL_SLOTS), items: z.array(itemSchema).min(1).max(MAX_MEAL_ITEMS) }).strict(),
+]);
 export const savedMealLogSchema = z.object(slotOfDay).strict();
 
 export const mealTextSchema = z.object({ text: z.string().max(MEAL_TEXT_MAX_CHARS) }).strict();
