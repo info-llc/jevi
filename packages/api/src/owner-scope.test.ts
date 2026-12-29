@@ -56,7 +56,7 @@ const OWNER_BASELINE: Readonly<Record<string, string>> = {
     ]),
   ),
   ...Object.fromEntries(
-    ['hevyConnection', 'hevyRoutine', 'hevyStaleWeek', 'hevyTemplate', 'hevyWorkout', 'weightEntry', 'rhRun', 'routineProposal', 'weeklyProposal', 'weeklyEvaluation', 'workoutEvaluation', 'trainingProgram', 'userGoal'].map((table) => [
+    ['hevyConnection', 'hevyRoutine', 'hevyStaleWeek', 'hevyTemplate', 'hevyWorkout', 'weightEntry', 'rhRun', 'routineProposal', 'weeklyProposal', 'weeklyEvaluation', 'workoutEvaluation', 'trainingProgram', 'trainingCycle', 'userGoal'].map((table) => [
       `queries/hevy.ts:purgeAllHevyData → ${table}`,
       'purge-hevy --all (operador): hevy retiró el acceso de la app y se borra lo de hevy de todos los titulares',
     ]),

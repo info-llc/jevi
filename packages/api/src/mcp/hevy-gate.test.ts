@@ -13,6 +13,7 @@ import { AI_PROCESSING_CONSENT, type AgentRunKind, type WeeklyEvaluation } from 
 import app from '../app.js';
 import { getDb } from '../db/connection.js';
 import { consents, hevyRoutine, hevyWorkout, weightEntry } from '../db/schema.js';
+import { createCycle } from '../queries/cycles.js';
 import { createWeeklyEvaluation, getWeeklyEvaluation, markWeeklyEvaluationHevyDerived, saveWeeklyEvaluationResult } from '../queries/weekly.js';
 import { testUser } from '../testing/hevy-env.js';
 import { agentTestEnv, callTool, claim, confirmedDaemon, connectHevyRow, grantAiConsent, toolNames, type AgentTestHost } from '../testing/agent-env.js';
@@ -72,6 +73,7 @@ function hevyUser(sub: string) {
   const now = new Date();
   getDb().insert(weightEntry).values({ userId: user.userId, localDate: DAY, kg: HEVY_KG, fatPct: null, source: 'hevy', hevyDerived: true, updatedAt: now }).run();
   getDb().insert(hevyRoutine).values({ userId: user.userId, id: 'r1', title: `${HEVY_MARK} push`, payloadJson: payload, syncedAt: now, hevyDerived: true }).run();
+  createCycle(user.userId, { name: `${HEVY_MARK} loop`, routineIds: ['r1'] });
   getDb()
     .insert(hevyWorkout)
     .values({ userId: user.userId, id: 'w1', title: `${HEVY_MARK} day`, startTime: new Date(`${DAY}T10:00:00Z`), updatedAt: now, payloadJson: payload, syncedAt: now, hevyDerived: true })

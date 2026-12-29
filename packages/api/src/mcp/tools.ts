@@ -62,6 +62,7 @@ import { getFood, lookupBarcode, searchFoods } from '../services/foods.js';
 import { dayLogView } from '../services/meals.js';
 import { agentAccess, runAccess, runAllowed } from '../services/agent/access.js';
 import { agentHost, type AgentPrincipal, type AgentRun } from '../services/agent/host.js';
+import { loopSent } from '../services/cycles.js';
 import { runAiLabel } from '../services/agent/runs.js';
 import { mealPhotos } from '../services/agent/photos.js';
 import { buildMealProposal, type ProposalIssue } from '../services/agent/meal-proposal.js';
@@ -582,7 +583,7 @@ export const agentTools: McpTool<AgentPrincipal>[] = [
   agentTool({
     name: AGENT_TOOL.getMetricsBundle,
     description:
-      "The week's metrics bundle computed by jevi (week_bundle/1): every field has an id to cite as evidence, and anchors are code-computed scores from 1 to 5. Also the user's goal and their own calorie and macro targets if they set any.",
+      "The week's metrics bundle computed by jevi (week_bundle/1): every field has an id to cite as evidence, and anchors are code-computed scores from 1 to 5. Also the user's goal, their own calorie and macro targets if they set any and, with training, the loop of routines they follow.",
     input: empty,
     access: TOOL_ACCESS.read,
     // sin la puerta de hevy, el historial sin hevy y además nutritionOnly; se guarda lo enviado con su hash
@@ -595,10 +596,11 @@ export const agentTools: McpTool<AgentPrincipal>[] = [
       const built = weekBundle(principal.userId, timeZone, evaluation.weekStart, goal, localDate(Date.now(), timeZone), { hevy });
       const bundle = hevy ? built : nutritionOnly(built);
       const userTargets = stored?.targets && (hevy || !stored.hevyDerived) ? stored.targets : null;
-      const derived = bundle.hevy_derived || (userTargets !== null && stored?.hevyDerived === true);
+      const loop = hevy ? loopSent(principal.userId, timeZone, Date.now()) : null;
+      const derived = bundle.hevy_derived || loop !== null || (userTargets !== null && stored?.hevyDerived === true);
       if (derived) hevyDerived(principal);
-      saveWeeklySent(principal.userId, evaluation.id, { bundle, goal, userTargets, ...(evaluation.sent?.read && { read: evaluation.sent.read }) }, derived);
-      return compact({ bundle, goal, userTargets });
+      saveWeeklySent(principal.userId, evaluation.id, { bundle, goal, userTargets, ...(loop && { loop }), ...(evaluation.sent?.read && { read: evaluation.sent.read }) }, derived);
+      return compact({ bundle, goal, userTargets, ...(loop && { loop }) });
     },
   }),
   agentTool({
@@ -639,7 +641,7 @@ export const agentTools: McpTool<AgentPrincipal>[] = [
   agentTool({
     name: AGENT_TOOL.getWorkoutBundle,
     description:
-      "The workout's bundle computed by jevi from Hevy (workout_bundle/1): every field has an id to cite as evidence (its exercises, volume, records and progression against earlier sessions), and anchors are code-computed scores from 1 to 5.",
+      "The workout's bundle computed by jevi from Hevy (workout_bundle/1): every field has an id to cite as evidence (its exercises, volume, records and progression against earlier sessions), and anchors are code-computed scores from 1 to 5. Also the loop of routines the user follows, if they set one.",
     input: empty,
     access: TOOL_ACCESS.read,
     // todo sale de hevy (scope hevy); se guarda lo enviado con su hash
@@ -648,9 +650,10 @@ export const agentTools: McpTool<AgentPrincipal>[] = [
       const { timeZone } = userOf(principal);
       const bundle = workoutBundle(principal.userId, timeZone, evaluation.workoutId, goalOf(getUserGoal(principal.userId)), localDate(Date.now(), timeZone));
       if (!bundle) throw new ToolUserError('this workout is no longer in Hevy');
+      const loop = loopSent(principal.userId, timeZone, Date.now());
       hevyDerived(principal);
-      saveWorkoutSent(principal.userId, evaluation.id, { bundle, ...(evaluation.sent?.read && { read: evaluation.sent.read }) });
-      return { bundle };
+      saveWorkoutSent(principal.userId, evaluation.id, { bundle, ...(loop && { loop }), ...(evaluation.sent?.read && { read: evaluation.sent.read }) });
+      return { bundle, ...(loop && { loop }) };
     },
   }),
   agentTool({

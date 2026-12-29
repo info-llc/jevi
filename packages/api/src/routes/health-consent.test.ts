@@ -63,6 +63,7 @@ import recipes from './recipes.js';
 import savedMeals from './saved-meals.js';
 import weekly from './weekly.js';
 import weights from './weights.js';
+import cycles from './cycles.js';
 import program from './program.js';
 import workouts from './workouts.js';
 import type { AppEnv } from '../app-env.js';
@@ -85,6 +86,7 @@ const HEALTH_ROUTERS: readonly [string, Hono<AppEnv>][] = [
   ['/api/weekly', weekly],
   ['/api/workouts', workouts],
   ['/api/program', program],
+  ['/api/cycles', cycles],
 ];
 
 const WRITE = { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' };

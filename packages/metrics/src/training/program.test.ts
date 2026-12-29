@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { addDays, EMPTY_BODY_PROFILE, type ExerciseType, type ProgramPrefs } from '@jevi/contracts';
 import type { History, TemplateInput } from '../types.js';
-import { nextInProgram } from './next.js';
+import { nextInCycle } from './next.js';
 import { checkProgram, programCatalog, type DraftDay, type DraftExercise } from './program.js';
 
 const AS_OF = '2026-12-20';
@@ -72,13 +72,16 @@ test('el catálogo: lo programable, primero lo que más hace, con lo último que
   assert.deepEqual([catalog.at(-1)!.sessions, catalog.find((item) => item.templateId === 'nuevo')!.lastDate], [0, null]);
 });
 
-test('en un programa toca la siguiente a la última hecha; recién creado, la primera; si se dejó, ninguna', () => {
+test('en un ciclo toca la siguiente a la última hecha, también con una rutina repetida; sin nada reciente, la primera', () => {
   const use = (routineId: string, daysAgo: number) => ({ routineId, date: addDays(AS_OF, -daysAgo), startMs: -daysAgo });
-  const ids = ['a', 'b', 'c'];
-  const applied = addDays(AS_OF, -20);
-  assert.equal(nextInProgram(ids, [use('a', 3), use('b', 1)], applied, AS_OF), 'c');
-  assert.equal(nextInProgram(ids, [use('c', 1)], applied, AS_OF), 'a', 'y vuelta a empezar');
-  assert.equal(nextInProgram(ids, [use('otra', 1)], addDays(AS_OF, -2), AS_OF), 'a');
-  assert.equal(nextInProgram(ids, [use('otra', 1)], applied, AS_OF), null);
-  assert.equal(nextInProgram([], [], AS_OF, AS_OF), null);
+  const next = (ids: string[], ...uses: [string, number][]) => nextInCycle(ids, uses.map(([id, daysAgo]) => use(id, daysAgo)), AS_OF);
+  assert.equal(next(['a', 'b', 'c'], ['a', 3], ['b', 1]), 'c');
+  assert.equal(next(['a', 'b', 'c'], ['c', 1]), 'a', 'y vuelta a empezar');
+  assert.equal(next(['a', 'b', 'c'], ['a', 5], ['c', 3], ['otra', 1]), 'a', 'saltarse una sigue desde la hecha; las de fuera no cuentan');
+  const twice = ['push1', 'pull1', 'legs', 'push2', 'pull2', 'legs'];
+  assert.equal(next(twice, ['push1', 5], ['pull1', 4], ['legs', 3]), 'push2');
+  assert.equal(next(twice, ['pull1', 9], ['legs', 8], ['push2', 7], ['pull2', 6], ['legs', 5]), 'push1');
+  assert.equal(next(twice, ['push2', 3], ['legs', 1]), 'push1', 'sin pull2, las piernas son las de su vuelta');
+  assert.equal(next(['a', 'b'], ['a', 40]), 'a');
+  assert.equal(next([], ['a', 1]), null);
 });
