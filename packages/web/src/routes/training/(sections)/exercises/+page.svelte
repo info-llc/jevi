@@ -37,12 +37,14 @@
 {:else if data.exercises.length === 0}
   <p class="muted">{m.exercises_empty()}</p>
 {:else}
-  <input type="search" placeholder={m.exercises_search()} aria-label={m.exercises_search()} autocomplete="off" bind:value={search} />
-  {#if filters.length > 1}
-    <div class="chips" role="group" aria-label={m.exercises_filter()}>
-      {#each filters as option (option.filter)}<button type="button" class="chip" aria-pressed={option.filter === active} onclick={() => (filter = option.filter)}>{FILTER_LABELS[option.filter]()} <span class="count">{option.count}</span></button>{/each}
-    </div>
-  {/if}
+  <div class="find">
+    <input type="search" placeholder={m.exercises_search()} aria-label={m.exercises_search()} autocomplete="off" bind:value={search} />
+    {#if filters.length > 1}
+      <div class="chips" role="group" aria-label={m.exercises_filter()}>
+        {#each filters as option (option.filter)}<button type="button" class="chip" aria-pressed={option.filter === active} onclick={() => (filter = option.filter)}>{FILTER_LABELS[option.filter]()} <span class="count">{option.count}</span></button>{/each}
+      </div>
+    {/if}
+  </div>
   {#if found.length}
     <ul class="card">
       {#each found as exercise (exercise.templateId)}
@@ -67,9 +69,16 @@
 {/if}
 
 <style>
+  .find {
+    display: grid;
+    align-items: center;
+    gap: var(--sp-4);
+  }
+  /* cada fila ya trae su aire arriba y abajo */
   ul {
     gap: 0;
     margin: 0;
+    padding-block: calc(var(--sp-5) - var(--sp-3));
     list-style: none;
   }
   li + li {
@@ -86,12 +95,6 @@
   }
   a:hover strong {
     color: var(--accent);
-  }
-  li:first-child a {
-    padding-top: 0;
-  }
-  li:last-child a {
-    padding-bottom: 0;
   }
   .what {
     display: grid;
@@ -111,5 +114,20 @@
   }
   .count {
     opacity: 0.7;
+  }
+  @media (min-width: 900px) {
+    .find {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+  /* dos columnas que caen donde las de la semana: el hueco entre ellas es el de dos tarjetas y sus márgenes */
+  @media (min-width: 1100px) {
+    ul {
+      grid-template-columns: 1fr 1fr;
+      column-gap: calc(var(--sp-4) + 2 * var(--sp-5));
+    }
+    li:nth-child(2) {
+      border-top: 0;
+    }
   }
 </style>

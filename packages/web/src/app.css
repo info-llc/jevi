@@ -124,8 +124,8 @@ a {
   padding: max(var(--sp-4), var(--safe-top)) max(var(--sp-4), var(--safe-right)) var(--sp-6) max(var(--sp-4), var(--safe-left));
 }
 
-/* una página en dos columnas pide más ancho que las de lectura */
-.view:has(> .dashboard) {
+/* una página en dos columnas pide más ancho que las de lectura; con .wide en su cabecera, lo tiene en todos sus estados */
+.view:has(> .dashboard, > .wide) {
   width: min(100%, var(--content-wide));
 }
 
