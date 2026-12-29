@@ -357,6 +357,8 @@ export interface WeekFields {
   targets: Field<MacroTargets> | null;
   nextTargets: Field<MacroTargets> | null;
   training: Field<TrainingWeek> | null;
+  // los entrenos de la semana, por orden
+  workouts: Field<WorkoutInfo>[];
   volume: Field<MuscleVolume>[];
   exercises: Field<ExerciseSummary>[];
   prs: Field<PersonalRecord>[];

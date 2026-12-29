@@ -56,7 +56,7 @@ const SAMPLE_ARGS: Readonly<Record<string, unknown>> = {
   [AGENT_TOOL.getDayLog]: { date: DAY },
   [AGENT_TOOL.proposeMeal]: { items: [{ ref: FIXTURE_FOODS.chicken, grams: { est: 150, low: 120, high: 180 }, basis: 'stated' }] },
   [AGENT_TOOL.getExerciseHistory]: { exercise: TEMPLATE },
-  [AGENT_TOOL.submitEvaluation]: { focus: 'ok', summary: 'ok', scores: [], findings: [], recommendations: [], lifts: [] },
+  [AGENT_TOOL.submitEvaluation]: { focus: 'ok', summary: 'ok', scores: [], findings: [], recommendations: [] },
   [AGENT_TOOL.proposeTargets]: { kcal: 2200, protein_g: 150, fat_g: 70, reason: 'ok' },
   [AGENT_TOOL.proposeRoutineChange]: { routine: 'r1', exercise: TEMPLATE, rest_seconds: 90, reason: 'ok' },
 };

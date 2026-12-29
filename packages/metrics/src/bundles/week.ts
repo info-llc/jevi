@@ -1,5 +1,5 @@
 // week_bundle/1: la semana iso de `weekStart` vista al acabar (o hoy, si está en curso): ingesta, peso y su pendiente,
-// tdee, objetivos en vigor y los que fija, entreno (adherencia, volumen por músculo con sus zonas, ejercicios con
+// tdee, objetivos en vigor y los que fija, entreno (adherencia, sus entrenos, volumen por músculo con sus zonas, ejercicios con
 // tendencia de e1rm, récords, qué hacer la próxima vez en cada uno y qué cambiar del plan), descarga, calidad de datos y anclas. ids estables: el evaluador
 // los cita como evidencia
 import {
@@ -26,7 +26,7 @@ import { trainingInsights } from '../training/insights.js';
 import { dataQuality, deload, setsOf, trainingWeek, BASELINE_WEEKS } from '../training/summary.js';
 import { RP_LANDMARKS, tallyMuscles, volumeZone } from '../training/volume.js';
 import type { BuildOptions, History } from '../types.js';
-import { contextOf, dayIntakeOf, DIGITS, recordValue, roundOrNull, roundTargets, type Context } from './context.js';
+import { contextOf, dayIntakeOf, DIGITS, recordValue, roundOrNull, roundTargets, workoutFields, type Context } from './context.js';
 import { anchor, field, scoreAtLeast, scoreAtMost, seal, type Thresholds } from './fields.js';
 
 export const TREND_WEEKS = 8;
@@ -201,6 +201,6 @@ export function buildWeekBundle(history: History, { asOf, goal }: BuildOptions, 
       : null,
   ].filter((a) => a !== null);
 
-  const fields: WeekFields = { intake, weight, weightSlope: weightSlopeField, tdee, targets, nextTargets, training, volume, exercises, prs, advice, insights, deload: deloadField, quality, anchors };
+  const fields: WeekFields = { intake, weight, weightSlope: weightSlopeField, tdee, targets, nextTargets, training, workouts: workoutFields(ctx, workouts), volume, exercises, prs, advice, insights, deload: deloadField, quality, anchors };
   return seal<WeekBundle>({ schema: BUNDLE_SCHEMAS.week, metricsVersion: METRICS_VERSION, asOf: cutoff, weekStart, weekEnd, fields });
 }

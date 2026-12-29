@@ -1,6 +1,6 @@
 {
   "schema": "day_bundle/1",
-  "metricsVersion": "metrics/3",
+  "metricsVersion": "metrics/4",
   "asOf": "2026-11-26",
   "date": "2026-11-26",
   "fields": {
@@ -78,5 +78,5 @@
     ]
   },
   "hevy_derived": true,
-  "hash": "7d400d7948d8c7d6a0426bcfea9c7d829c83bf44574a35a6408ccf62cbe74b58"
+  "hash": "0bac60736248c2d5fd86c49a282ced24c169cec4924c9dc820662f331c6ff0f2"
 }

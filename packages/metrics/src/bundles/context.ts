@@ -1,14 +1,16 @@
 // lo que comparten los tres bundles, calculado una vez hasta la fecha de corte: exposiciones por ejercicio, récords,
 // tendencia de peso, el tdee semanal y la cadena de objetivos. y el redondeo con el que los números salen al bundle
 // (el evaluador compara contra ellos con un 1 % de margen)
-import type { DayIntake, Goal, MacroTargets } from '@jevi/contracts';
+import type { DayIntake, Field, Goal, MacroTargets, WorkoutInfo } from '@jevi/contracts';
 import { targetChain, type TargetPoint } from '../body/targets.js';
 import { tdeeWeeks, type TdeeRun } from '../body/tdee.js';
 import { byDate, weightTrend, type TrendPoint } from '../body/weight.js';
 import { round } from '../stats.js';
 import { byTemplate, exposuresOf, type Exposure } from '../training/exposures.js';
 import { personalRecords, type PrEvent } from '../training/prs.js';
-import type { DayInput, History, RepRangeInput, WeightInput } from '../types.js';
+import { setsOf } from '../training/summary.js';
+import type { DayInput, History, RepRangeInput, WeightInput, WorkoutInput } from '../types.js';
+import { field } from './fields.js';
 
 export const DIGITS = { kcal: 0, grams: 1, kg: 2, e1rm: 1, sets: 1, pct: 2, ratio: 3 } as const;
 
@@ -73,3 +75,21 @@ export const recordValue = ({ hevy_derived: _hevy, workoutId: _workout, ...pr }:
   previousKg: roundOrNull(pr.previousKg, DIGITS.e1rm),
   jumpPct: roundOrNull(pr.jumpPct, DIGITS.pct),
 });
+
+export const workoutInfo = ({ id, title, date, durationMin }: WorkoutInput, mine: readonly Exposure[]): WorkoutInfo => ({
+  id,
+  title,
+  date,
+  durationMin,
+  exercises: mine.length,
+  workingSets: round(setsOf(mine), DIGITS.sets),
+});
+
+// unos entrenos de un vistazo, por orden de inicio
+export const workoutFields = ({ exposures }: Context, workouts: readonly WorkoutInput[]): Field<WorkoutInfo>[] =>
+  [...workouts]
+    .sort((a, b) => a.startMs - b.startMs)
+    .map((workout) => {
+      const mine = exposures.filter((exposure) => exposure.workoutId === workout.id);
+      return field(`workout.${workout.id}`, workout.hevy_derived || mine.some((exposure) => exposure.hevy_derived), workoutInfo(workout, mine));
+    });

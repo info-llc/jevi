@@ -1,6 +1,6 @@
 {
   "schema": "week_bundle/1",
-  "metricsVersion": "metrics/3",
+  "metricsVersion": "metrics/4",
   "asOf": "2026-11-29",
   "weekStart": "2026-11-23",
   "weekEnd": "2026-11-29",
@@ -236,6 +236,44 @@
         "baselineWorkouts": 3
       }
     },
+    "workouts": [
+      {
+        "id": "workout.syn-w-11-0",
+        "hevy_derived": true,
+        "value": {
+          "id": "syn-w-11-0",
+          "title": "Push",
+          "date": "2026-11-23",
+          "durationMin": 60,
+          "exercises": 5,
+          "workingSets": 15.5
+        }
+      },
+      {
+        "id": "workout.syn-w-11-2",
+        "hevy_derived": true,
+        "value": {
+          "id": "syn-w-11-2",
+          "title": "Pull",
+          "date": "2026-11-25",
+          "durationMin": 67,
+          "exercises": 4,
+          "workingSets": 13
+        }
+      },
+      {
+        "id": "workout.syn-w-11-4",
+        "hevy_derived": true,
+        "value": {
+          "id": "syn-w-11-4",
+          "title": "Legs",
+          "date": "2026-11-27",
+          "durationMin": 52,
+          "exercises": 4,
+          "workingSets": 12
+        }
+      }
+    ],
     "volume": [
       {
         "id": "volume.chest",
@@ -1491,5 +1529,5 @@
     ]
   },
   "hevy_derived": true,
-  "hash": "b54babe17d61cad10485425585e22934ecd72567b64dc2687a9000be5b6a2e8c"
+  "hash": "a9c0cf7345c407ded333571a07007229847e2e01ccf5a1e8d8b867a9ff0ba555"
 }

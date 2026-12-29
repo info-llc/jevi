@@ -1,11 +1,10 @@
 <script lang="ts">
-  // el cuerpo de una evaluación del agente (la semanal o la de un entreno): su foco y su resumen, las recomendaciones con
-  // su métrica de éxito, lo que dice de cada ejercicio, las observaciones y, plegadas, las puntuaciones contra el ancla
-  // que calculó jevi. todo es texto del agente: se pinta plano. las antiguas (/1) no traen foco, áreas ni ejercicios
+  // el cuerpo de una evaluación del agente (la semanal o la de un entreno): su foco y su resumen, los entrenos de la
+  // semana en conjunto, las recomendaciones con su métrica de éxito, las observaciones y, plegadas, las puntuaciones contra el ancla
+  // que calculó jevi. todo es texto del agente: se pinta plano. las antiguas no traen todo
   import type { EvaluationBody, ReviewArea } from '@jevi/contracts';
   import { m } from '$lib/paraglide/messages';
   import { ANCHOR_LABELS, AREA_LABELS } from '$lib/metrics';
-  import { exerciseHref } from '$lib/paths';
 
   let { review }: { review: EvaluationBody } = $props();
 
@@ -19,6 +18,13 @@
   {#if review.focus}<p class="focus num">{review.focus}</p>{/if}
   <p class="summary">{review.summary}</p>
 
+  {#if review.training}
+    <section>
+      <h3>{m.review_training()}</h3>
+      <p class="summary">{review.training}</p>
+    </section>
+  {/if}
+
   {#if review.recommendations.length}
     <section>
       <h3>{m.weekly_recommendations()}</h3>
@@ -27,15 +33,6 @@
           <li>{@render tag(rec.area)}<p>{rec.text}</p><p class="muted small">{m.weekly_success_metric({ metric: rec.successMetric })}</p></li>
         {/each}
       </ol>
-    </section>
-  {/if}
-
-  {#if review.lifts?.length}
-    <section>
-      <h3>{m.review_lifts()}</h3>
-      <ul>
-        {#each review.lifts as lift (lift.exercise)}<li><a href={exerciseHref(lift.exercise)}><strong>{lift.title}</strong></a><p>{lift.note}</p></li>{/each}
-      </ul>
     </section>
   {/if}
 
@@ -107,13 +104,6 @@
     gap: var(--sp-1);
     padding-block: var(--sp-3);
     border-top: 1px solid var(--rule);
-  }
-  a {
-    color: inherit;
-    text-decoration: none;
-  }
-  a:hover {
-    color: var(--accent);
   }
   .scores li {
     justify-items: stretch;

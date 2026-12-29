@@ -17,7 +17,7 @@ import {
   type Goal,
 } from '@jevi/contracts';
 
-export const VERSION = '26w53a';
+export const VERSION = '26w53b';
 export const APP_NAME = 'jevi';
 
 // cookies __Host-: solo https, path / y sin domain, así ningún subdominio hermano de *.mier.info las planta
@@ -547,8 +547,6 @@ export const WORKOUT = {
 } as const;
 // un programa de entreno: tres pedidos por titular en 24 h y los intentos de submit_program
 export const PROGRAM = { dailyQuota: 3, quotaWindowMs: 24 * 60 * 60_000, maxAttempts: 5 } as const;
-// lo que se enseña de un ejercicio en su página: las notas de las últimas revisiones y evaluaciones de cada clase
-export const LIFT_NOTES = { reviews: 12, shown: 3 } as const;
 // el lint de una evaluación: un número citado vale si está a un 1 % de uno del bundle (o es uno suyo redondeado), y
 // los enteros pequeños (días, series, puntuaciones) no se comprueban
 export const WEEKLY_LINT = { tolerance: 0.01, freeIntegerMax: 10 } as const;
