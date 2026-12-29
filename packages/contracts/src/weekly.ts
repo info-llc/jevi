@@ -1,11 +1,11 @@
-// la revisión semanal (j5): el agente del titular evalúa una semana iso cerrada sobre su week_bundle/1 (weekly_eval/2,
-// con lint en código; las guardadas como /1 no llevan foco, área ni ejercicios) y puede proponer objetivos y, con la puerta de ia de hevy abierta, cambios de rutina; nada cambia
+// la revisión semanal (j5): el agente del titular evalúa una semana iso cerrada sobre su week_bundle/1 (weekly_eval/3,
+// con lint en código; las guardadas como /1 no llevan foco ni área, y las /2 comentan ejercicios sueltos, que ya no se enseñan) y puede proponer objetivos y, con la puerta de ia de hevy abierta, cambios de rutina; nada cambia
 // hasta que el titular confirma. el objetivo y los objetivos propios viven en el servidor: la petición del lunes los usa
 import type { AgentError, AgentQuestionView, AiLabel } from './agent.js';
 import type { AnchorDimension, Goal } from './metrics.js';
 import type { RoutineChange, RoutineProposalView } from './routines.js';
 
-export const WEEKLY_EVAL_SCHEMA = 'weekly_eval/2';
+export const WEEKLY_EVAL_SCHEMA = 'weekly_eval/3';
 
 // la petición fija de los lunes (opt-in) o el botón «revisa esta semana»
 export const WEEKLY_TRIGGERS = ['scheduled', 'button'] as const;
@@ -20,7 +20,7 @@ export const AGENT_OPT_IN_KINDS = ['weekly', 'workout'] as const;
 export type AgentOptInKind = (typeof AGENT_OPT_IN_KINDS)[number];
 
 // topes de lo que escribe el agente, tras limpiar el texto: caracteres por campo y elementos por lista
-export const WEEKLY_EVAL_LIMITS = { focus: 160, summary: 900, text: 320, note: 280, metric: 160, reason: 200, findings: 8, recommendations: 6, lifts: 8, evidence: 8 } as const;
+export const WEEKLY_EVAL_LIMITS = { focus: 160, summary: 900, training: 900, text: 320, metric: 160, reason: 200, findings: 8, recommendations: 6, evidence: 8 } as const;
 
 // de qué habla cada observación y cada recomendación
 export const REVIEW_AREAS = ['training', 'nutrition', 'body', 'recovery'] as const;
@@ -48,26 +48,20 @@ export interface WeeklyRecommendation {
   evidence: string[];
 }
 
-// lo que el agente dice de un ejercicio del bundle; el nombre lo pone jevi
-export interface ReviewLift {
-  exercise: string;
-  title: string;
-  note: string;
-}
-
-// el cuerpo de una evaluación del agente sobre un bundle (weekly_eval/2, workout_eval/2), con el mismo lint
+// el cuerpo de una evaluación del agente sobre un bundle (weekly_eval/3, workout_eval/3), con el mismo lint
 export interface EvaluationBody {
   // en una frase, lo que más ayudaría la próxima semana (o la próxima sesión)
   focus?: string;
-  lifts?: ReviewLift[];
   summary: string;
+  // solo la semanal con entrenos: todos los de la semana, en conjunto (la de un entreno lo hace en su resumen)
+  training?: string | null;
   scores: WeeklyScore[];
   findings: WeeklyFinding[];
   recommendations: WeeklyRecommendation[];
 }
 
 export interface WeeklyEvaluation extends EvaluationBody {
-  schema: typeof WEEKLY_EVAL_SCHEMA | 'weekly_eval/1';
+  schema: typeof WEEKLY_EVAL_SCHEMA | 'weekly_eval/1' | 'weekly_eval/2';
 }
 
 // ---------- objetivos ----------
@@ -190,15 +184,6 @@ export interface LatestReview {
 export interface LatestReviewResponse {
   review: LatestReview | null;
 }
-// lo que las últimas revisiones (de una semana o de un entreno) dijeron de un ejercicio, de la más reciente a la más antigua
-export interface LiftNote {
-  source: { kind: 'weekly'; weekStart: string } | { kind: 'workout'; workoutId: string };
-  createdAt: number;
-  note: string;
-}
-export interface LiftNotesResponse {
-  notes: LiftNote[];
-}
 
 export interface WeeklyRequest {
   weekStart: string;
@@ -214,4 +199,4 @@ export interface WeeklyProposalDecision {
   updatedAt: number;
 }
 
-export const WEEKLY_QUERY = { week: 'week', exercise: 'exercise' } as const;
+export const WEEKLY_QUERY = { week: 'week' } as const;

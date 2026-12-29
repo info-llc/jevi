@@ -1,6 +1,6 @@
 {
   "schema": "week_bundle/1",
-  "metricsVersion": "metrics/3",
+  "metricsVersion": "metrics/4",
   "asOf": "2026-11-29",
   "weekStart": "2026-11-23",
   "weekEnd": "2026-11-29",
@@ -80,6 +80,7 @@
     "targets": null,
     "nextTargets": null,
     "training": null,
+    "workouts": [],
     "volume": [],
     "exercises": [],
     "prs": [],
@@ -102,5 +103,5 @@
     ]
   },
   "hevy_derived": false,
-  "hash": "e8ba208f9840c4b5ac735a59968c96907d2b8789e15db0c8e414d3dfbcc86bae"
+  "hash": "e0bcab8dce15a8411920f5a2589fdac24f557f0edf481c89b2b6ca0347d00cfe"
 }

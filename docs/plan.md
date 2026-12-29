@@ -320,8 +320,8 @@ Rules:
 |---|---|---|---|---|
 | `ping` | wizard, after machine confirmation | haiku / low | 2 min · 1 h | `get_context`, `reply` |
 | `meal` | photo/text/voice submit | sonnet / low | 5 min · 6 h | `propose_meal` |
-| `weekly` | opt-in Monday 06:00 or button | opus / high | 20 min · 48 h | `weekly_eval/2`, `propose_targets`, gated `propose_routine_change`, ≤6 recommendations |
-| `workout` (SHOULD) | opt-in, code-gated, ≤3/day | sonnet / high | 15 min · 48 h | `workout_eval/2` |
+| `weekly` | opt-in Monday 06:00 or button | opus / high | 20 min · 48 h | `weekly_eval/3`, `propose_targets`, gated `propose_routine_change`, ≤6 recommendations |
+| `workout` (SHOULD) | opt-in, code-gated, ≤3/day | sonnet / high | 15 min · 48 h | `workout_eval/3` |
 | `program` | button | opus / high | 20 min · 48 h | `program/1` (exercises, sets, reps; code sets the loads), created in Hevy once approved |
 
 **Meal pipeline:**

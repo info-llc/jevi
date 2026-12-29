@@ -52,15 +52,6 @@ export const listPriorWorkoutEvaluations = (userId: number, id: number, limit: n
     .limit(limit)
     .all();
 
-export const listDoneWorkoutEvaluations = (userId: number, limit: number): WorkoutEvaluationRow[] =>
-  getDb()
-    .select()
-    .from(workoutEvaluation)
-    .where(and(eq(workoutEvaluation.userId, userId), eq(workoutEvaluation.status, 'done')))
-    .orderBy(desc(workoutEvaluation.createdAt))
-    .limit(limit)
-    .all();
-
 const updateEvaluation = (userId: number, id: number, set: Partial<typeof workoutEvaluation.$inferInsert>, statuses?: readonly WeeklyStatus[]): boolean =>
   getDb()
     .update(workoutEvaluation)

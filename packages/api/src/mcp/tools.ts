@@ -236,9 +236,7 @@ const LINT_HINT: Readonly<Record<LintIssue['code'], string>> = {
   score_delta: 'more than one point from the anchor needs a delta_reason',
   too_many_recommendations: `at most ${WEEKLY_EVAL_LIMITS.recommendations} recommendations`,
   missing_metric: 'each recommendation needs a measurable success metric',
-  missing_training: 'the bundle has training: at least one recommendation with area training',
-  unknown_exercise: 'use the templateId of one of the exercises in the bundle',
-  duplicate_exercise: 'one note per exercise',
+  missing_training: 'the bundle has training: review the workouts as a whole in training, with at least one recommendation with area training',
   number: 'this number is not in the bundle or in what you read after it: quote it as it came, or leave it out',
   separator: 'no thousands separators: write 1000, not 1,000, 1.000 or 1 000',
   digits: 'write numbers with the digits 0-9',
@@ -311,9 +309,10 @@ const evaluationInput = z
     recommendations: z
       .array(z.object({ area: areaInput, text: z.string().min(1).max(WEEKLY_EVAL_LIMITS.text), success_metric: z.string().max(WEEKLY_EVAL_LIMITS.metric), evidence: evidenceInput }).strict())
       .max(WEEKLY_EVAL_LIMITS.findings),
-    lifts: z.array(z.object({ exercise: z.string().min(1).max(HEVY_ID_MAX_CHARS), note: z.string().min(1).max(WEEKLY_EVAL_LIMITS.note) }).strict()).max(WEEKLY_EVAL_LIMITS.lifts),
   })
   .strict();
+// la semanal, además, los entrenos de la semana en conjunto
+const weeklyEvaluationInput = evaluationInput.extend({ training: z.string().max(WEEKLY_EVAL_LIMITS.training).optional() });
 const within = ({ min, max }: { min: number; max: number }) => z.number().int().min(min).max(max);
 const programInput = z
   .object({
@@ -619,8 +618,8 @@ export const agentTools: McpTool<AgentPrincipal>[] = [
   agentTool({
     name: AGENT_TOOL.submitEvaluation,
     description:
-      'Submit the weekly review. jevi checks it in code against the bundle you received: evidence ids must be bundle field ids, every anchor gets one score (more than one point from it only with a delta_reason), every number must be one you received (the bundle, or an exercise or routine you read after it), each recommendation needs an area and a success metric, and lifts holds one note per exercise of the bundle. A rejected call costs one attempt; a later valid call replaces the earlier one.',
-    input: evaluationInput,
+      'Submit the weekly review. jevi checks it in code against the bundle you received: evidence ids must be bundle field ids, every anchor gets one score (more than one point from it only with a delta_reason), every number must be one you received (the bundle, or an exercise or routine you read after it), each recommendation needs an area and a success metric, and training reviews every workout of the week together when there are any. A rejected call costs one attempt; a later valid call replaces the earlier one.',
+    input: weeklyEvaluationInput,
     access: TOOL_ACCESS.write,
     handler: ({ principal, input }) => {
       const { evaluation, sent } = sentOf(principal);
@@ -665,7 +664,7 @@ export const agentTools: McpTool<AgentPrincipal>[] = [
   agentTool({
     name: AGENT_TOOL.submitWorkoutEvaluation,
     description:
-      'Submit the workout evaluation. jevi checks it in code against the bundle you received: evidence ids must be bundle field ids, every anchor gets one score (more than one point from it only with a delta_reason), every number must be one you received (the bundle, or an exercise or routine you read after it), each recommendation needs an area and a success metric, and lifts holds one note per exercise of the bundle. A rejected call costs one attempt; a later valid call replaces the earlier one.',
+      'Submit the workout evaluation. jevi checks it in code against the bundle you received: evidence ids must be bundle field ids, every anchor gets one score (more than one point from it only with a delta_reason), every number must be one you received (the bundle, or an exercise or routine you read after it), and each recommendation needs an area and a success metric. A rejected call costs one attempt; a later valid call replaces the earlier one.',
     input: evaluationInput,
     access: TOOL_ACCESS.write,
     handler: ({ principal, input }) => {

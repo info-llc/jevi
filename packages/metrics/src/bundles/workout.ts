@@ -6,10 +6,9 @@ import { METRICS_VERSION } from '../version.js';
 import { round } from '../stats.js';
 import { adviseExercise } from '../training/advice.js';
 import { isWorking } from '../training/sets.js';
-import { setsOf } from '../training/summary.js';
 import { tallyMuscles } from '../training/volume.js';
 import type { BuildOptions, History } from '../types.js';
-import { contextOf, DIGITS, recordValue, roundOrNull } from './context.js';
+import { contextOf, DIGITS, recordValue, roundOrNull, workoutInfo } from './context.js';
 import { anchor, field, scoreAtLeast, seal } from './fields.js';
 import { WEEK_ANCHORS } from './week.js';
 
@@ -52,14 +51,7 @@ export function buildWorkoutBundle(history: History, { asOf, goal }: BuildOption
     return event ? [(({ hevy_derived, ...value }) => field(`advice.${value.templateId}`, hevy_derived, value))(event)] : [];
   });
 
-  const info = field('workout', workout.hevy_derived, {
-    id: workout.id,
-    title: workout.title,
-    date: workout.date,
-    durationMin: workout.durationMin,
-    exercises: mine.length,
-    workingSets: round(setsOf(mine), DIGITS.sets),
-  });
+  const info = field('workout', workout.hevy_derived, workoutInfo(workout, mine));
   const compared = exercises.filter((e) => e.value.deltaPct !== null);
   const rated = mine.flatMap((exposure) => exposure.sets.filter((set) => isWorking(set) && set.rpe !== null));
   const anchors = [
