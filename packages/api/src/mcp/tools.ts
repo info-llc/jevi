@@ -72,7 +72,7 @@ import { exerciseHistory, routines } from '../services/agent/training.js';
 import { routineChangeIssues, type RoutineChangeIssue } from '../services/hevy/routine-body.js';
 import { storedRoutine } from '../services/routines.js';
 import { oneLine, plainText } from '../services/agent/untrusted.js';
-import { citableOf, lintableText, lintEvaluation, lintNumbers, type Citable, type LintIssue } from '../services/agent/weekly-lint.js';
+import { citableOf, lintableText, lintEvaluation, lintNumbers, lintVoice, type Citable, type LintIssue } from '../services/agent/weekly-lint.js';
 import { WindowLimiter } from '../rate-limit.js';
 import {
   AGENT_BARCODE_LIMIT,
@@ -242,6 +242,7 @@ const LINT_HINT: Readonly<Record<LintIssue['code'], string>> = {
   too_many_recommendations: `at most ${WEEKLY_EVAL_LIMITS.recommendations} recommendations`,
   missing_metric: 'each recommendation needs a measurable success metric',
   missing_training: 'the bundle has training: review the workouts as a whole in training, with at least one recommendation with area training',
+  third_person: 'you write as jevi: leave its name out and write only your conclusion, without comparing it with jevi',
   only_missing: 'this evidence only shows that nothing was logged: say it once in the summary and drop this item, or rest it on fields with data',
   number: 'this number is not in the bundle or in what you read after it: quote it as it came, or leave it out',
   separator: 'no thousands separators: write 1000, not 1,000, 1.000 or 1 000',
@@ -249,11 +250,12 @@ const LINT_HINT: Readonly<Record<LintIssue['code'], string>> = {
 };
 const issueList = (issues: readonly LintIssue[]): string => issues.map((issue) => `${issue.path}${issue.nth ? ` number #${issue.nth}` : ''}: ${issue.code} (${LINT_HINT[issue.code]})`).join('; ');
 
-// el motivo de una propuesta: en nfkc, limpio y sin números que no estén en lo enviado, la rutina leída o la propuesta
+// el motivo de una propuesta: en nfkc, limpio, sin nombrar a jevi y sin números que no estén en lo enviado, la rutina
+// leída o la propuesta
 function reasonOf(raw: string, citable: Citable): string {
   const reason = lintableText(raw, WEEKLY_EVAL_LIMITS.reason);
   if (!reason) throw new ToolUserError('the reason is empty');
-  const issues = lintNumbers('reason', reason, citable);
+  const issues = [...lintNumbers('reason', reason, citable), ...lintVoice('reason', reason)];
   if (issues.length) throw new ToolUserError(`proposal rejected: ${issueList(issues)}`);
   return reason;
 }

@@ -18,7 +18,7 @@ import { recordAudit } from '../queries/audit.js';
 import { listHevyWorkouts } from '../queries/hevy.js';
 import { getWorkoutEvaluation } from '../queries/workout.js';
 import type { AgentExt } from '../services/agent/host.js';
-import { WHOLE_TRAINING_RULE } from '../services/agent/prompts.js';
+import { ONE_VOICE_RULE, WHOLE_TRAINING_RULE } from '../services/agent/prompts.js';
 import { testUser } from '../testing/hevy-env.js';
 import { agentTestEnv, callTool, claim, confirmedDaemon, connectHevyRow, grantAiConsent, toolNames, type AgentTestHost } from '../testing/agent-env.js';
 import { storeHistory } from '../testing/metrics-env.js';
@@ -92,7 +92,7 @@ test('de punta a punta: el run lee el bundle del entreno, el lint rechaza lo inv
 
   const { run, token, principal } = await claim(host, user.daemon!);
   assert.deepEqual([principal.run!.kind, principal.run!.subjectKind, principal.run!.hevyDerived], ['workout', 'workout', true], 'su sujeto es de hevy: nace marcado');
-  assert.ok(run.prompt.includes('workout/6') && run.prompt.includes(WHOLE_TRAINING_RULE) && run.prompt.includes(AGENT_TOOL.submitWorkoutEvaluation) && run.prompt.includes(AGENT_TOOL.askUser));
+  assert.ok(run.prompt.includes('workout/7') && run.prompt.includes(ONE_VOICE_RULE) && run.prompt.includes(WHOLE_TRAINING_RULE) && run.prompt.includes(AGENT_TOOL.submitWorkoutEvaluation) && run.prompt.includes(AGENT_TOOL.askUser));
   assert.deepEqual([run.policy.toolset.platformTools, toolNames(host, token)], [AGENT_KIND.workout.tools, AGENT_KIND.workout.tools]);
   const early = await callTool(host, token, AGENT_TOOL.submitWorkoutEvaluation, { focus: 'ok', summary: 'ok', scores: [], findings: [], recommendations: [] });
   assert.ok(!early.ok && early.text.includes(AGENT_TOOL.getWorkoutBundle), 'antes, el bundle');

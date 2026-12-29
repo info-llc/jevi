@@ -278,7 +278,6 @@
   "weekly_waiting": "Your computer is reviewing the week…",
   "weekly_failed": "The review couldn't be finished.",
   "weekly_closed": "This was already decided or has changed: check it again.",
-  "weekly_score_moved": "jevi calculated {anchor}/5",
   "weekly_findings": "Findings",
   "weekly_recommendations": "Recommendations",
   "weekly_success_metric": "Success: {metric}",
