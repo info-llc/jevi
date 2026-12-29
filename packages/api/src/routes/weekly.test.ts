@@ -26,7 +26,7 @@ import {
 } from '../queries/weekly.js';
 import { recordAudit } from '../queries/audit.js';
 import { scheduleWeeklyEvaluations } from '../services/agent/weekly.js';
-import { WEEKLY_WELLBEING_RULE } from '../services/agent/prompts.js';
+import { MISSING_ONCE_RULE, WEEKLY_WELLBEING_RULE } from '../services/agent/prompts.js';
 import type { AgentExt } from '../services/agent/host.js';
 import { hevyDerivedCounts, testUser, totalOf } from '../testing/hevy-env.js';
 import { agentTestEnv, callTool, claim, confirmedDaemon, connectHevyRow, grantAiConsent, type AgentTestHost } from '../testing/agent-env.js';
@@ -95,8 +95,9 @@ test('de punta a punta: el run lee el bundle, el lint rechaza lo inventado, prop
   assert.equal(audits(user.userId, 'ai.weekly').length, 1, 'y no gasta cupo');
 
   const { run, token, principal } = await claim(host, user.daemon!);
-  assert.ok(run.prompt.includes('weekly/5') && run.prompt.includes(AGENT_TOOL.submitEvaluation));
+  assert.ok(run.prompt.includes('weekly/6') && run.prompt.includes(AGENT_TOOL.submitEvaluation));
   assert.ok(run.prompt.includes(WEEKLY_WELLBEING_RULE), 'el prompt nunca deja felicitar un déficit');
+  assert.ok(run.prompt.includes(MISSING_ONCE_RULE) && run.prompt.includes("doesn't carry the user's training"), 'lo que falta, una vez; de los entrenos que no recibe, nada');
   assert.ok(!run.policy.toolset.platformTools.includes(AGENT_TOOL.proposeRoutineChange), 'sin la puerta de hevy, sin cambios de rutina');
   const early = await callTool(host, token, AGENT_TOOL.submitEvaluation, { focus: 'ok', summary: 'ok', scores: [], findings: [], recommendations: [] });
   assert.ok(!early.ok && early.text.includes(AGENT_TOOL.getMetricsBundle), 'antes, el bundle');

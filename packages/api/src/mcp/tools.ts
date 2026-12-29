@@ -8,7 +8,7 @@
 // borra. las de la revisión semanal leen y escriben contra lo que se le envió al agente (get_metrics_bundle), y las de
 // la evaluación de un entreno, contra su get_workout_bundle (todo de hevy, con el mismo lint)
 import { z } from 'zod/v4';
-import { defineTool, imageContent, rawContent, TOOL_ACCESS, type JsonObject, type McpTool, type McpToolCall, type ToolAccess } from '@platform/mcp-server';
+import { defineTool, imageContent, rawContent, textContent, TOOL_ACCESS, type JsonObject, type McpTool, type McpToolCall, type ToolAccess } from '@platform/mcp-server';
 import {
   ANCHOR_DIMENSIONS,
   ANCHOR_SCORE,
@@ -196,6 +196,10 @@ const remember = (principal: AgentPrincipal, key: string, value: unknown): void 
   }
 };
 
+// sin sangría: con la del registro, el bundle de una semana (o lo que recibe un programa) dobla su tamaño y el cli del
+// agente lo recorta
+const compact = (value: unknown) => rawContent([textContent(JSON.stringify(value))]);
+
 // lo que el run vio: la base de propose_meal
 const seen = (principal: AgentPrincipal, refs: readonly (FoodRef | null)[]): void =>
   recordAgentFoodRefs(
@@ -237,6 +241,7 @@ const LINT_HINT: Readonly<Record<LintIssue['code'], string>> = {
   too_many_recommendations: `at most ${WEEKLY_EVAL_LIMITS.recommendations} recommendations`,
   missing_metric: 'each recommendation needs a measurable success metric',
   missing_training: 'the bundle has training: review the workouts as a whole in training, with at least one recommendation with area training',
+  only_missing: 'this evidence only shows that nothing was logged: say it once in the summary and drop this item, or rest it on fields with data',
   number: 'this number is not in the bundle or in what you read after it: quote it as it came, or leave it out',
   separator: 'no thousands separators: write 1000, not 1,000, 1.000 or 1 000',
   digits: 'write numbers with the digits 0-9',
@@ -593,7 +598,7 @@ export const agentTools: McpTool<AgentPrincipal>[] = [
       const derived = bundle.hevy_derived || (userTargets !== null && stored?.hevyDerived === true);
       if (derived) hevyDerived(principal);
       saveWeeklySent(principal.userId, evaluation.id, { bundle, goal, userTargets, ...(evaluation.sent?.read && { read: evaluation.sent.read }) }, derived);
-      return { bundle, goal, userTargets };
+      return compact({ bundle, goal, userTargets });
     },
   }),
   agentTool({
@@ -689,7 +694,7 @@ export const agentTools: McpTool<AgentPrincipal>[] = [
       const brief = programBrief(principal.userId, program.prefs, Date.now());
       hevyDerived(principal);
       saveProgramSent(principal.userId, program.id, { brief, ...(program.sent?.read && { read: program.sent.read }) });
-      return brief;
+      return compact(brief);
     },
   }),
   agentTool({
