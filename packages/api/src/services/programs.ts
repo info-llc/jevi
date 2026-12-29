@@ -16,6 +16,7 @@ import { HevyHttpError, HevyShapeError, reserveRoutineCreate, type HevyApi, type
 import { writableRoutineSchema, type WritableRoutine } from './hevy/routine-body.js';
 import { routineWritesBlocked } from './hevy/spec-drift.js';
 import { hevyAccessToken, hevyApiFor } from './hevy/tokens.js';
+import { cycleChanged } from './cycles.js';
 import { codeOf, errorOf, takeRoutineWrites, writesOn } from './routines.js';
 
 const log = createLogger('hevy');
@@ -66,7 +67,7 @@ export async function applyProgram(userId: number, seen: SeenProposal): Promise<
   creating.add(row.id);
   const resuming = row.created !== null;
   let created: ProgramCreated = row.created ?? { folderId: null, routines: [] };
-  const save = (next: ProgramCreated, complete = false) => {
+  const save = (next: ProgramCreated, complete: string | null = null) => {
     created = next;
     saveProgramCreated(userId, conn.hevyUserId, row.id, created, complete);
   };
@@ -84,7 +85,8 @@ export async function applyProgram(userId: number, seen: SeenProposal): Promise<
       addHevyRoutine(userId, conn.hevyUserId, { id: routine.id, title: routine.title ?? day.title, updatedAt: new Date(routine.updated_at), payloadJson: JSON.stringify(routine) });
       save({ ...created, routines: [...created.routines, { id: routine.id, title: day.title }] });
     }
-    save(created, true);
+    save(created, program.name);
+    cycleChanged(userId, true);
   } catch (err) {
     log.warn(`programa sin crear del todo (titular ${userId}, ${created.routines.length}/${program.days.length}): ${codeOf(err)}`);
     return { error: err instanceof HevyHttpError && err.status === HTTP_STATUS.forbidden ? API_ERRORS.routineLimit : errorOf(err) };
