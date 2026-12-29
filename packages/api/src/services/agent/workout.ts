@@ -1,14 +1,14 @@
 // la evaluación de un entreno con el agente del titular (plan §9, j6b): una evaluación por entreno y su run de clase
-// workout nacen juntos (sin runner confirmado, sin los consentimientos, con la puerta de ia de hevy cerrada o pasado el
-// cupo de 24 h, ninguno). todo su bundle sale de hevy: bajo HEVY_AI_APPROVAL none solo la tiene el responsable.
+// workout nacen juntos (sin runner confirmado, sin los consentimientos o con la puerta de ia de hevy cerrada,
+// ninguno). todo su bundle sale de hevy: bajo HEVY_AI_APPROVAL none solo la tiene el responsable.
 // la petición fija la lanza la sync al traer un entreno nuevo (empezado tras pedirla y hace menos de WORKOUT.freshMs),
-// nunca bajo on_demand (solo el botón). pedirla otra vez devuelve la misma sin gastar cupo; una fallida se reabre con el
+// nunca bajo on_demand (solo el botón). pedirla otra vez devuelve la misma; una fallida se reabre con el
 // botón. el agente la escribe con submit_workout_evaluation, con el lint de la semanal
 import { createLogger } from '@platform/observability';
 import { RUN_STATUS } from '@platform/runner-host';
 import { AGENT_ERRORS, HEALTH_DATA_CONSENT, type AgentError, type WeeklyTrigger, type WorkoutEvaluationsResponse, type WorkoutEvaluationView } from '@jevi/contracts';
 import { config } from '../../config.js';
-import { countAuditSince, recordAudit } from '../../queries/audit.js';
+import { recordAudit } from '../../queries/audit.js';
 import { consentInForce } from '../../queries/consents.js';
 import { hasSyncedHevyWorkout, latestSyncedWorkout, listRecentHevyWorkoutIds } from '../../queries/hevy.js';
 import { agentOptInSince, hasAgentOptIn } from '../../queries/weekly.js';
@@ -55,7 +55,7 @@ function workoutReady(userId: number): { host: AgentHost } | { error: AgentError
   return agentAccess(userId).hevy ? ready : { error: AGENT_ERRORS.hevyGate };
 }
 
-/** la evaluación de un entreno: la que ya hay (sin cupo) o una nueva con su run; null si el entreno no existe, se
+/** la evaluación de un entreno: la que ya hay o una nueva con su run; null si el entreno no existe, se
  *  borró en hevy o no tiene payload */
 export function requestWorkoutEvaluation(userId: number, workoutId: string, trigger: WeeklyTrigger, now: number, redo = false): WorkoutEvaluationView | { error: AgentError } | null {
   if (!hasSyncedHevyWorkout(userId, workoutId)) return null;
@@ -65,9 +65,6 @@ export function requestWorkoutEvaluation(userId: number, workoutId: string, trig
   // una fallida solo la reabre el botón; una hecha, solo si pide repetirla
   const reopens = trigger === 'button' && (existing?.status === 'failed' || (redo && existing !== null && workoutEvaluationView(existing).redoable));
   if (existing && !reopens) return workoutEvaluationView(existing);
-  if (countAuditSince(userId, 'ai.workout', new Date(now - WORKOUT.quotaWindowMs)) >= WORKOUT.dailyQuota) return { error: AGENT_ERRORS.quota };
-  // todo síncrono desde la comprobación hasta el audit: dos peticiones a la vez no pasan las dos el cupo, y una que no
-  // llega a crear su run no lo gasta
   const evaluation = existing ? reopenWorkoutEvaluation(userId, existing.id, trigger) : createWorkoutEvaluation(userId, workoutId, trigger);
   if (!evaluation) return { error: AGENT_ERRORS.closed };
   try {
@@ -96,7 +93,7 @@ export function workoutStatus(userId: number, workoutId?: string): WorkoutEvalua
 
 /** tras una pasada de sync que empezó en `since`: el entreno más reciente que trajo, para quien pidió la petición fija y
  *  solo si empezó tras pedirla y hace menos de WORKOUT.freshMs (nunca bajo on_demand); true si salió una evaluación
- *  nueva. sin runner, sin la puerta o pasado el cupo, nada (el botón sigue ahí); un fallo no tumba la sync */
+ *  nueva. sin runner o sin la puerta, nada (el botón sigue ahí); un fallo no tumba la sync */
 export function scheduleWorkoutEvaluation(userId: number, since: Date, now: number): boolean {
   try {
     const optedIn = config.hevyAiApproval === 'on_demand' ? null : agentOptInSince(userId, 'workout');
