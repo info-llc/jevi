@@ -1,7 +1,7 @@
 // cliente tipado de la api de jevi sobre el transporte compartido de @platform/ui
 import { error } from '@sveltejs/kit';
 import { ApiError, createHttp } from '@platform/ui/http';
-import { CONSENT_ERROR, DEMO_PATHS, FOOD_SEARCH_QUERY, HEVY_WORKOUTS_QUERY, MEAL_PHOTO_FIELD, WEEKLY_QUERY, WORKOUT_EVALUATIONS_QUERY, type MealPhotoEstimateFields } from '@jevi/contracts';
+import { CONSENT_ERROR, DEMO_PATHS, FOOD_SEARCH_QUERY, HEVY_WORKOUTS_QUERY, MEAL_PHOTO_FIELD, WEEKLY_QUERY, WORKOUT_EVALUATIONS_QUERY, WORKOUT_FEEDBACK_QUERY, type MealPhotoEstimateFields } from '@jevi/contracts';
 import { HTTP_NOT_FOUND } from '$lib/constants';
 import { OAUTH_DECISION_PATH, OAUTH_REQUEST_PATH } from '$lib/paths';
 import type { RunnerConsentDetail, RunnerDecision } from '$lib/runner';
@@ -64,6 +64,8 @@ import type {
   WeightsResponse,
   WorkoutEvaluationsResponse,
   WorkoutEvaluationView,
+  WorkoutFeedback,
+  WorkoutFeedbackRequest,
 } from '@jevi/contracts';
 
 export { ApiError };
@@ -143,6 +145,8 @@ export const api = {
     get<WorkoutEvaluationsResponse>(`/api/workouts/evaluations${workoutId ? `?${new URLSearchParams({ [WORKOUT_EVALUATIONS_QUERY.workout]: workoutId })}` : ''}`),
   // el id de hevy va en el cuerpo, nunca en la ruta
   requestWorkoutEvaluation: (workoutId: string, redo = false) => post<WorkoutEvaluationView>('/api/workouts/evaluations', { workoutId, ...(redo && { redo }) }),
+  workoutFeedback: (workoutId: string) => get<WorkoutFeedback>(`/api/workouts/feedback?${new URLSearchParams({ [WORKOUT_FEEDBACK_QUERY.workout]: workoutId })}`),
+  setWorkoutFeedback: (request: WorkoutFeedbackRequest) => put<WorkoutFeedback>('/api/workouts/feedback', request),
   setWorkoutStanding: (enabled: boolean) => put<void>('/api/workouts/standing', { enabled }),
   reportWorkoutEvaluation: (id: number) => post<void>(`/api/workouts/evaluations/${id}/report`),
   answerAgentQuestion: (id: number, answer: string) => post<void>(`/api/agent/questions/${id}/answer`, { answer }),

@@ -14,7 +14,7 @@ import { createMealEstimate } from '../queries/meal-estimates.js';
 import { createCycle } from '../queries/cycles.js';
 import { createProgram } from '../queries/program.js';
 import { createWeeklyEvaluation, saveUserTargets, upsertWeeklyProposal } from '../queries/weekly.js';
-import { createWorkoutEvaluation } from '../queries/workout.js';
+import { createWorkoutEvaluation, saveWorkoutFeedback } from '../queries/workout.js';
 import { mealPhotos, prepareMealPhoto } from '../services/agent/photos.js';
 import { runnerHost } from '../services/agent/runner.js';
 import { grantAiConsent, PHOTO } from './agent-env.js';
@@ -38,7 +38,7 @@ const nutrients = (kcal: number) => ({ kcal, protein: 0, carbs: 0, fat: 0, fiber
 // todo lo que se puede registrar: comida con línea (guardada también como comida guardada), estado del día, alimento
 // propio, receta, escaneo (off_seen), pesos manual y de hevy el mismo día, lo que deja un agente (estimación con su
 // foto, su run, alimento visto, respuesta), el objetivo con objetivos propios, una revisión semanal con su propuesta y
-// la evaluación de un entreno
+// la evaluación de un entreno con lo que opinó de él
 export async function logEverything(userId: number, token: string): Promise<void> {
   assert.equal((await send(token, 'POST', '/api/meals', { localDate: SEED_DAY, slot: 'lunch', items: [{ ref: FIXTURE_FOODS.chicken, grams: 150, basis: 'grams' }] })).status, 201);
   assert.equal((await send(token, 'PUT', `/api/days/${SEED_DAY}/completeness`, { completeness: 'complete' })).status, 200);
@@ -59,6 +59,7 @@ export async function logEverything(userId: number, token: string): Promise<void
   const review = createWeeklyEvaluation(userId, '2026-11-30', 'button')!;
   upsertWeeklyProposal(userId, { evaluationId: review.id, kind: 'targets', subject: '', payload: { kcal: 2100, proteinG: 150, fatG: 70, carbsG: 202.5, reason: 'r' }, hevyDerived: false });
   createWorkoutEvaluation(userId, 'w-purge', 'button');
+  saveWorkoutFeedback(userId, 'w-purge', { rating: 4, note: 'dormí poco' });
   createProgram(userId, { days: 3, minutes: 60, goal: 'muscle', focus: [], notes: null });
 }
 

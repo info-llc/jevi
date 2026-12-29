@@ -1,9 +1,9 @@
 // la evaluación de cada entreno por titular, con lo que se le envió al agente y lo que devolvió. las transiciones son
 // condicionales (desde un estado abierto), como en la semanal: un envío tardío no reabre una fallida
 import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
-import type { WeeklyStatus, WeeklyTrigger, WorkoutEvaluation } from '@jevi/contracts';
+import type { WeeklyStatus, WeeklyTrigger, WorkoutEvaluation, WorkoutFeedback } from '@jevi/contracts';
 import { getDb } from '../db/connection.js';
-import { workoutEvaluation, type WorkoutEvaluationRow, type WorkoutSent } from '../db/schema.js';
+import { workoutEvaluation, workoutFeedback, type WorkoutEvaluationRow, type WorkoutSent } from '../db/schema.js';
 
 // null si ya hay una de ese entreno (dos peticiones a la vez: la otra la creó)
 export const createWorkoutEvaluation = (userId: number, workoutId: string, trigger: WeeklyTrigger): WorkoutEvaluationRow | null => {
@@ -102,3 +102,31 @@ export const markWorkoutEvaluationReported = (userId: number, id: number): boole
     .set({ reportedAt: new Date() })
     .where(and(eq(workoutEvaluation.userId, userId), eq(workoutEvaluation.id, id), eq(workoutEvaluation.status, 'done'), isNull(workoutEvaluation.reportedAt)))
     .run().changes > 0;
+
+const FEEDBACK_COLUMNS = { rating: workoutFeedback.rating, note: workoutFeedback.note };
+
+export const getWorkoutFeedback = (userId: number, workoutId: string): WorkoutFeedback | null =>
+  getDb()
+    .select(FEEDBACK_COLUMNS)
+    .from(workoutFeedback)
+    .where(and(eq(workoutFeedback.userId, userId), eq(workoutFeedback.workoutId, workoutId)))
+    .get() ?? null;
+
+export const listWorkoutFeedback = (userId: number, workoutIds: readonly string[]): (WorkoutFeedback & { workoutId: string })[] =>
+  workoutIds.length
+    ? getDb()
+        .select({ workoutId: workoutFeedback.workoutId, ...FEEDBACK_COLUMNS })
+        .from(workoutFeedback)
+        .where(and(eq(workoutFeedback.userId, userId), inArray(workoutFeedback.workoutId, [...workoutIds])))
+        .all()
+    : [];
+
+// sin valoración ni nota no queda fila
+export const saveWorkoutFeedback = (userId: number, workoutId: string, { rating, note }: WorkoutFeedback): void => {
+  if (rating === null && note === null) {
+    getDb().delete(workoutFeedback).where(and(eq(workoutFeedback.userId, userId), eq(workoutFeedback.workoutId, workoutId))).run();
+    return;
+  }
+  const values = { rating, note, updatedAt: new Date() };
+  getDb().insert(workoutFeedback).values({ userId, workoutId, ...values }).onConflictDoUpdate({ target: [workoutFeedback.userId, workoutFeedback.workoutId], set: values }).run();
+};

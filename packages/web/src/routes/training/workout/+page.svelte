@@ -1,6 +1,6 @@
 <script lang="ts">
   // /training/workout?id=: un entreno con sus ejercicios (cada serie, su mejor 1rm estimado frente a la vez anterior y
-  // el récord que hizo, y lo que toca la próxima vez), las series por músculo y su evaluación con ia. mientras el ordenador del titular la escribe
+  // el récord que hizo, y lo que toca la próxima vez), lo que opinó el titular, las series por músculo y su evaluación con ia. mientras el ordenador del titular la escribe
   // sin esperarle, su estado se sondea cada vez más despacio: el feed del run, que avisa al cerrarse, es lo rápido
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import Trophy from '@lucide/svelte/icons/trophy';
@@ -16,6 +16,7 @@
   import WorkoutReview from '$lib/components/metrics/WorkoutReview.svelte';
   import WorkoutReviews from '$lib/components/metrics/WorkoutReviews.svelte';
   import SetTable from '$lib/components/training/SetTable.svelte';
+  import WorkoutFeedback from '$lib/components/training/WorkoutFeedback.svelte';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
@@ -79,6 +80,7 @@
       </dl>
       {#if !data.demo}<a class="button secondary" href={data.workout.url} target="_blank" rel="noopener noreferrer">{m.training_open_in_hevy()}<ExternalLink size={16} aria-hidden="true" /></a>{/if}
     </section>
+    {#key data.workout.id}<WorkoutFeedback workoutId={data.workout.id} feedback={data.feedback} readonly={data.readonly} />{/key}
     {#each exercises as exercise, i (i)}
       {@const pr = records.get(exercise.templateId)}
       <section class="card exercise">

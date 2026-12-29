@@ -1,12 +1,25 @@
-// la evaluación de entrenos (/api/workouts): las de los entrenos recientes (o la de uno) con la petición fija, el botón «evalúa este
-// entreno» (el id de hevy va en el cuerpo, nunca en la ruta) e informar de una evaluación. todo bajo el consentimiento
-// de salud; pedir, además, bajo el de ia, con un runner confirmado y la puerta de ia de hevy abierta
+// los entrenos según su titular y su agente (/api/workouts): la valoración y la nota de uno, que leen las revisiones, y
+// las evaluaciones de los recientes (o la de uno) con la petición fija, el botón «evalúa este entreno» e informar de
+// una. el id de hevy va en la query o en el cuerpo, nunca en la ruta. todo bajo el consentimiento de salud; pedir una
+// evaluación, además, bajo el de ia, con un runner confirmado y la puerta de ia de hevy abierta
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
-import { TERMS_CONSENT, WORKOUT_EVALUATIONS_QUERY, type WorkoutEvaluationsResponse, type WorkoutEvaluationView } from '@jevi/contracts';
+import {
+  TERMS_CONSENT,
+  WORKOUT_EVALUATIONS_QUERY,
+  WORKOUT_FEEDBACK_QUERY,
+  WORKOUT_NOTE_MAX_CHARS,
+  WORKOUT_RATING,
+  type WorkoutEvaluationsResponse,
+  type WorkoutEvaluationView,
+  type WorkoutFeedback,
+} from '@jevi/contracts';
 import { config } from '../config.js';
 import { hasActiveConsent } from '../queries/consents.js';
+import { hasSyncedHevyWorkout } from '../queries/hevy.js';
 import { setAgentOptIn } from '../queries/weekly.js';
+import { getWorkoutFeedback, saveWorkoutFeedback } from '../queries/workout.js';
+import { plainText } from '../services/agent/untrusted.js';
 import { reportWorkoutEvaluation, requestWorkoutEvaluation, workoutStatus } from '../services/agent/workout.js';
 import { idSchema } from './nutrition-schemas.js';
 import { AGENT_ERROR_STATUS, API_ERRORS, HEVY_ID_MAX_CHARS, HTTP_STATUS } from '../constants.js';
@@ -16,6 +29,11 @@ import type { AppEnv } from '../app-env.js';
 const workoutIdSchema = z.string().min(1).max(HEVY_ID_MAX_CHARS);
 const requestSchema = z.object({ workoutId: workoutIdSchema, redo: z.boolean().optional() }).strict();
 const statusQuery = z.object({ [WORKOUT_EVALUATIONS_QUERY.workout]: workoutIdSchema.optional() });
+const feedbackQuery = z.object({ [WORKOUT_FEEDBACK_QUERY.workout]: workoutIdSchema });
+const feedbackSchema = z
+  .object({ workoutId: workoutIdSchema, rating: z.number().int().min(WORKOUT_RATING.min).max(WORKOUT_RATING.max).nullable(), note: z.string().max(WORKOUT_NOTE_MAX_CHARS).nullable() })
+  .strict();
+const NO_FEEDBACK: WorkoutFeedback = { rating: null, note: null };
 const standingSchema = z.object({ enabled: z.boolean() }).strict();
 
 const invalid = (c: Context<AppEnv>) => c.json({ error: API_ERRORS.invalid }, HTTP_STATUS.badRequest);
@@ -52,6 +70,22 @@ workouts.post('/evaluations/:id/report', (c) => {
   const id = idSchema.safeParse(c.req.param('id'));
   if (!id.success) return invalid(c);
   return reportWorkoutEvaluation(c.get('user').id, id.data) ? c.body(null, HTTP_STATUS.noContent) : notFound(c);
+});
+
+workouts.get('/feedback', (c) => {
+  const query = feedbackQuery.safeParse(c.req.query());
+  return query.success ? c.json<WorkoutFeedback>(getWorkoutFeedback(c.get('user').id, query.data.workout) ?? NO_FEEDBACK) : invalid(c);
+});
+
+workouts.put('/feedback', async (c) => {
+  const body = feedbackSchema.safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return invalid(c);
+  const { workoutId, rating, note } = body.data;
+  const userId = c.get('user').id;
+  if (!hasSyncedHevyWorkout(userId, workoutId)) return notFound(c);
+  const saved: WorkoutFeedback = { rating, note: plainText(note, WORKOUT_NOTE_MAX_CHARS) };
+  saveWorkoutFeedback(userId, workoutId, saved);
+  return c.json<WorkoutFeedback>(saved);
 });
 
 export default workouts;

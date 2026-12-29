@@ -54,6 +54,7 @@ const DEMO_READS = new Set([
   'GET /api/weekly',
   'GET /api/weekly/latest',
   'GET /api/workouts/evaluations',
+  'GET /api/workouts/feedback',
   'GET /api/routines/proposals',
   'GET /api/days/:date',
   'GET /api/me',

@@ -46,6 +46,7 @@ import {
   trainingCycle,
   trainingProgram,
   workoutEvaluation,
+  workoutFeedback,
 } from '../db/schema.js';
 
 const OWNER_COLUMN = 'user_id';
@@ -86,6 +87,7 @@ export const EXPORT_TABLES = {
   weeklyProposal,
   routineProposal,
   workoutEvaluation,
+  workoutFeedback,
   trainingProgram,
   trainingCycle,
   rhRun,
@@ -121,6 +123,7 @@ export const EXPORT_KEYS: Readonly<Partial<Record<ExportTable, readonly SQLiteCo
   agentOptIn: [agentOptIn.kind],
   weeklyEvaluation: [weeklyEvaluation.weekStart],
   workoutEvaluation: [workoutEvaluation.workoutId],
+  workoutFeedback: [workoutFeedback.workoutId],
   trainingProgram: [trainingProgram.createdAt],
   trainingCycle: [trainingCycle.createdAt],
   routineProposal: [routineProposal.routineId, routineProposal.exerciseId, routineProposal.basis],

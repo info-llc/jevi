@@ -44,6 +44,7 @@ import {
   weightEntry,
   trainingProgram,
   workoutEvaluation,
+  workoutFeedback,
 } from '../db/schema.js';
 import { config } from '../config.js';
 import { HEALTH_USER_COLUMNS, purgeHealthData } from '../queries/health.js';
@@ -115,6 +116,7 @@ const OWNED_TABLES = {
   weeklyEvaluations: weeklyEvaluation,
   weeklyProposals: weeklyProposal,
   workoutEvaluations: workoutEvaluation,
+  workoutFeedback,
   programs: trainingProgram,
 } as const;
 const PHOTO_SHA = prepareMealPhoto(PHOTO.bytes).sha256;
@@ -172,6 +174,7 @@ test('retirarlo purga en la misma petición solo lo del titular, hevy incluido, 
     weeklyEvaluations: 1,
     weeklyProposals: 1,
     workoutEvaluations: 1,
+    workoutFeedback: 1,
     programs: 1,
   });
 
@@ -188,8 +191,8 @@ test('retirarlo purga en la misma petición solo lo del titular, hevy incluido, 
     audit.map((row) => row.counts),
     [
       {
-        // el peso de hevy y la evaluación del entreno y el programa (hevy_derived): la purga de hevy va antes
-        hevy: 3,
+        // el peso de hevy, la evaluación del entreno, su opinión y el programa (hevy_derived): la purga de hevy va antes
+        hevy: 4,
         mealPhotos: 1,
         mealEstimates: 1,
         agentRuns: 1,
@@ -198,6 +201,7 @@ test('retirarlo purga en la misma petición solo lo del titular, hevy incluido, 
         weeklyProposals: 1,
         weeklyEvaluations: 1,
         workoutEvaluations: 0,
+        workoutFeedback: 0,
         programs: 0,
         goals: 1,
         mealItems: 1,

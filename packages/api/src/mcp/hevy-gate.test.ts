@@ -15,6 +15,7 @@ import { getDb } from '../db/connection.js';
 import { consents, hevyRoutine, hevyWorkout, weightEntry } from '../db/schema.js';
 import { createCycle } from '../queries/cycles.js';
 import { createWeeklyEvaluation, getWeeklyEvaluation, markWeeklyEvaluationHevyDerived, saveWeeklyEvaluationResult } from '../queries/weekly.js';
+import { saveWorkoutFeedback } from '../queries/workout.js';
 import { testUser } from '../testing/hevy-env.js';
 import { agentTestEnv, callTool, claim, confirmedDaemon, connectHevyRow, grantAiConsent, toolNames, type AgentTestHost } from '../testing/agent-env.js';
 import { FIXTURE_FOODS } from '../testing/nutrition-env.js';
@@ -66,6 +67,8 @@ const EVALUATION: WeeklyEvaluation = { schema: 'weekly_eval/1', summary: `${HEVY
 const payload = JSON.stringify({ id: 'r1', updated_at: '2026-12-01T00:00:00Z', exercises: [{ exercise_template_id: TEMPLATE, title: `${HEVY_MARK} bench`, rest_seconds: 120, sets: [{ type: 'normal', weight_kg: 100, reps: 5 }] }] });
 
 // titular con salud, ia, hevy activo y datos de hevy (peso, rutina, entreno); `owner` = su sub es del responsable
+// la opinión de un entreno va con él: cerrada la puerta, tampoco sale
+const FEEDBACK = { rating: 2, note: `${HEVY_MARK} mal día` };
 function hevyUser(sub: string) {
   const user = testUser(sub);
   grantAiConsent(user.userId);
@@ -78,6 +81,7 @@ function hevyUser(sub: string) {
     .insert(hevyWorkout)
     .values({ userId: user.userId, id: 'w1', title: `${HEVY_MARK} day`, startTime: new Date(`${DAY}T10:00:00Z`), updatedAt: now, payloadJson: payload, syncedAt: now, hevyDerived: true })
     .run();
+  saveWorkoutFeedback(user.userId, 'w1', FEEDBACK);
   return user;
 }
 
@@ -138,6 +142,7 @@ test('bajo none, un titular que no es el responsable no recibe ninguna tool ni n
     if (kind !== 'weekly') continue;
     const sent = await callTool(env.host, token, AGENT_TOOL.getMetricsBundle);
     assert.ok(sent.ok && sent.data.bundle.hevy_derived === false, 'el bundle enviado no lleva nada de hevy');
+    assert.ok(!('feedback' in sent.data), 'ni lo que opinó de un entreno');
     assert.deepEqual([sent.data.bundle.fields.training, sent.data.bundle.fields.exercises, sent.data.bundle.fields.weight], [null, [], null], 'ni entrenos ni el peso de hevy');
     const prior = await callTool(env.host, token, AGENT_TOOL.getPriorEvaluations);
     assert.ok(prior.ok && prior.data.evaluations.length === 0, 'la revisión anterior vio hevy: no sale');
@@ -173,6 +178,7 @@ test('bajo none, el responsable (HEVY_AI_OWNER_SUBS) sí recibe las tools y los 
   assert.deepEqual(history.data.sessions.map((s: { date: string }) => s.date), [DAY]);
   const sent = await callTool(env.host, token, AGENT_TOOL.getMetricsBundle);
   assert.ok(sent.ok && sent.data.bundle.hevy_derived === true && sent.data.bundle.fields.training.value.workouts === 1, 'el bundle lleva sus entrenos');
+  assert.deepEqual(sent.data.feedback, [{ workout: 'workout.w1', ...FEEDBACK }], 'y lo que opinó de ellos');
   const prior = await callTool(env.host, token, AGENT_TOOL.getPriorEvaluations);
   assert.ok(prior.ok && prior.data.evaluations[0].evaluation.summary.includes(HEVY_MARK), 'y la revisión anterior');
   const change = await callTool(env.host, token, AGENT_TOOL.proposeRoutineChange, SAMPLE_ARGS[AGENT_TOOL.proposeRoutineChange]);

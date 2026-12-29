@@ -20,6 +20,7 @@ import {
   type WeeklyRecommendation,
   type WeeklyScore,
   type WorkoutBundle,
+  type WorkoutFeedback,
 } from '@jevi/contracts';
 import type { LoopSent } from '../../db/schema.js';
 import { WEEKLY_LINT } from '../../constants.js';
@@ -67,6 +68,7 @@ export interface LintSent {
   bundle: WeekBundle | WorkoutBundle;
   goal?: Goal;
   userTargets?: UserTargets | null;
+  feedback?: WorkoutFeedback | readonly WorkoutFeedback[];
   loop?: LoopSent;
   read?: Record<string, unknown>;
 }
@@ -136,12 +138,14 @@ export function citableOf(sent: LintSent, extra: unknown = null): Citable {
   const ids = new Set(fieldsOf(sent.bundle.fields).map((f) => f.id));
   const sentLeaves = { numbers: [] as number[], strings: [] as string[] };
   const extraLeaves = { numbers: [] as number[], strings: [] as string[] };
-  leaves({ fields: sent.bundle.fields, goal: sent.goal, userTargets: sent.userTargets, loop: sent.loop, read: sent.read }, sentLeaves);
+  leaves({ fields: sent.bundle.fields, goal: sent.goal, userTargets: sent.userTargets, loop: sent.loop, feedback: sent.feedback, read: sent.read }, sentLeaves);
+  // las cifras de la nota del titular («dormí 4 horas») también se pueden citar
+  const noted = [sent.feedback ?? []].flat().flatMap(({ note }) => note?.match(NUMBER_RE) ?? []).map((token) => Number(token.replace(',', '.')));
   leaves(extra, extraLeaves);
   const week = 'weekStart' in sent.bundle ? [sent.bundle.weekStart, sent.bundle.weekEnd] : [];
   const dates = [...week, ...sentLeaves.strings.filter((leaf) => LOCAL_DATE_RE.test(leaf))];
   const literals = [...new Set([...ids, ...dates, ...(sent.loop ? citableData(sent.loop).literals : []), ...extraLeaves.strings])].filter(Boolean).sort((a, b) => b.length - a.length);
-  return { numbers: [...sentLeaves.numbers, ...extraLeaves.numbers], literals, ids };
+  return { numbers: [...sentLeaves.numbers, ...noted, ...extraLeaves.numbers], literals, ids };
 }
 
 /** lo que se puede citar de unos datos cualesquiera (lo que recibió y lo que propone el agente): sus números y fechas, y
