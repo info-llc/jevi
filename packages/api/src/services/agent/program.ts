@@ -1,5 +1,5 @@
 // los programas de entreno con el agente del titular: cada petición es un programa y su run de clase program, nacidos
-// juntos (sin runner confirmado, sin los consentimientos, con la puerta de ia de hevy cerrada o pasado el cupo,
+// juntos (sin runner confirmado, sin los consentimientos o con la puerta de ia de hevy cerrada,
 // ninguno); uno nuevo sustituye al que esperaba decisión. el agente elige ejercicios, series y repeticiones; las reglas
 // (checkProgram, @jevi/metrics) y los pesos de inicio son de código. aprobado, lo crea en hevy services/programs.ts
 import { RUN_STATUS } from '@platform/runner-host';
@@ -20,12 +20,12 @@ import {
   type ProgramView,
 } from '@jevi/contracts';
 import { checkProgram, exerciseAdvice, programCatalog, type DraftDay, type ProgramIssue } from '@jevi/metrics';
-import { countAuditSince, recordAudit } from '../../queries/audit.js';
+import { recordAudit } from '../../queries/audit.js';
 import { consentInForce } from '../../queries/consents.js';
 import { createProgram, getActiveProgram, getDraftProgram, getProgram, markProgramReported, moveProgram, setProgramRun } from '../../queries/program.js';
 import { getUserGoal } from '../../queries/weekly.js';
 import type { TrainingProgramRow } from '../../db/schema.js';
-import { AGENT_KIND, PROGRAM } from '../../constants.js';
+import { AGENT_KIND } from '../../constants.js';
 import { adviceHistory, goalOf, localDay, weekBundle } from '../metrics.js';
 import { routineUrl, writesOn } from '../routines.js';
 import { agentAccess } from './access.js';
@@ -97,14 +97,12 @@ export function programStatus(userId: number, now: number): ProgramResponse {
   };
 }
 
-/** un programa nuevo con su run; si ya se está haciendo uno, ese (sin cupo) */
+/** un programa nuevo con su run; si ya se está haciendo uno, ese */
 export function requestProgram(userId: number, prefs: ProgramPrefs, now: number): ProgramView | { error: AgentError } {
   const ready = programReady(userId);
   if ('error' in ready) return ready;
   const current = getDraftProgram(userId);
   if (current?.status === 'evaluating') return programView(current, now);
-  if (countAuditSince(userId, 'ai.program', new Date(now - PROGRAM.quotaWindowMs)) >= PROGRAM.dailyQuota) return { error: AGENT_ERRORS.quota };
-  // todo síncrono desde la comprobación hasta el audit: dos peticiones a la vez no pasan las dos el cupo
   const row = createProgram(userId, prefs);
   try {
     const run = ready.host.runs.create({ userId, kind: 'program', expiresAt: new Date(now + AGENT_KIND.program.ttlMs), ext: { subjectKind: 'program', subjectId: row.id, hevyDerived: true } });

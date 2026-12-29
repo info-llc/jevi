@@ -1,11 +1,10 @@
 // estimar una comida con el agente del titular, para registrarla o para guardarla (goal: comida, receta o alimentos): la
 // estimación y su run de clase meal nacen juntos (sin runner
-// confirmado, sin consentimiento de ia o pasado el cupo, ninguno). con foto, la foto se prepara (@platform/media) y se
+// confirmado o sin consentimiento de ia, ninguno). con foto, la foto se prepara (@platform/media) y se
 // guarda antes que el run, que exige adjuntos (tras la espera se mira otra vez que todo siga en pie). la propuesta
 // llega por propose_meal y el titular la confirma (se registra o se guarda como cualquier otra, con sus gramos, y sus
 // alimentos nuevos pasan a ser propios) o la descarta (se cancela el run si sigue vivo). un run que cierra sin propuesta (cancelado, fallido, caducado en cola) deja la
-// estimación caducada: se registra a mano. el cupo cuenta las pedidas en el audit (ai.estimate), que ninguna purga
-// borra
+// estimación caducada: se registra a mano
 import { MEDIA_ERROR, MediaError, type MediaErrorCode, type PreparedImage } from '@platform/media';
 import { V0_FEATURE } from '@platform/runner-protocol';
 import { RUN_ACTIVE_STATUSES, RUN_STATUS } from '@platform/runner-host';
@@ -28,7 +27,7 @@ import {
   type MealProposal,
   type MealSlot,
 } from '@jevi/contracts';
-import { countAuditSince, recordAudit } from '../../queries/audit.js';
+import { recordAudit } from '../../queries/audit.js';
 import { consentInForce } from '../../queries/consents.js';
 import {
   confirmMealEstimate,
@@ -44,7 +43,7 @@ import { logMeal, type MealLogContext, type MealLogError } from '../meals.js';
 import { saveRecipe, type RecipeError } from '../recipes.js';
 import { saveMeal, type SavedMealError } from '../saved-meals.js';
 import type { MealEstimateRow } from '../../db/schema.js';
-import { AGENT_KIND, MEAL_ESTIMATE_DAILY_QUOTA, MEAL_ESTIMATE_QUOTA_WINDOW_MS } from '../../constants.js';
+import { AGENT_KIND } from '../../constants.js';
 import { agentHost, type AgentHost, type AgentRun } from './host.js';
 import { mealPhotos, prepareMealPhoto } from './photos.js';
 import { plainText } from './untrusted.js';
@@ -105,19 +104,11 @@ function preparedPhoto(bytes: Uint8Array | undefined): PreparedImage | null | { 
   }
 }
 
-/** agentReady y dentro del cupo: la ruta de la foto lo mira antes de leer el cuerpo, y requestMealEstimate otra vez */
-export function mealEstimateAllowed(userId: number, now: number): { host: AgentHost } | { error: AgentError } {
-  const ready = agentReady(userId);
-  if ('error' in ready) return ready;
-  return countAuditSince(userId, 'ai.estimate', new Date(now - MEAL_ESTIMATE_QUOTA_WINDOW_MS)) >= MEAL_ESTIMATE_DAILY_QUOTA ? { error: AGENT_ERRORS.quota } : ready;
-}
-
 export async function requestMealEstimate(userId: number, request: MealEstimateInput, now: number): Promise<MealEstimateView | { error: AgentError }> {
-  const ready = mealEstimateAllowed(userId, now);
+  const ready = agentReady(userId);
   if ('error' in ready) return ready;
   const photo = preparedPhoto(request.photo);
   if (photo && 'error' in photo) return photo;
-  // en el mismo tramo síncrono que la comprobación: dos peticiones a la vez no pasan las dos el cupo
   recordAudit(userId, 'ai.estimate');
   const estimate = createMealEstimate(userId, {
     localDate: request.localDate,
