@@ -17,6 +17,7 @@ import {
   weeklyEvaluation,
   weeklyProposal,
   weightEntry,
+  trainingCycle,
   trainingProgram,
   workoutEvaluation,
   type HevyConnection,
@@ -439,7 +440,7 @@ export const getHevyRoutine = (userId: number, id: string) =>
 
 // toda fila sacada de hevy del titular, conexión y tokens incluidos (y los runs de agentes que vieron un dato de hevy,
 // con su feed en cascada; las propuestas de cambio de rutina con la respuesta de hevy que guardan; las revisiones
-// semanales y propuestas que salieron de ellos, las evaluaciones de entrenos y los programas; y los objetivos propios que vinieron
+// semanales y propuestas que salieron de ellos, las evaluaciones de entrenos, los programas y los ciclos; y los objetivos propios que vinieron
 // de una de esas propuestas: se vacían, el objetivo se queda), y su apunte en el ledger de borrados (replay-ledger lo
 // re-aplica tras restaurar un backup, con su `at`). devuelve las filas borradas
 export const purgeHevyData = (userId: number, at = new Date()): number =>
@@ -456,6 +457,7 @@ export const purgeHevyData = (userId: number, at = new Date()): number =>
       tx.delete(weeklyProposal).where(and(eq(weeklyProposal.userId, userId), eq(weeklyProposal.hevyDerived, true))).run(),
       tx.delete(weeklyEvaluation).where(and(eq(weeklyEvaluation.userId, userId), eq(weeklyEvaluation.hevyDerived, true))).run(),
       tx.delete(workoutEvaluation).where(and(eq(workoutEvaluation.userId, userId), eq(workoutEvaluation.hevyDerived, true))).run(),
+      tx.delete(trainingCycle).where(and(eq(trainingCycle.userId, userId), eq(trainingCycle.hevyDerived, true))).run(),
       tx.delete(trainingProgram).where(and(eq(trainingProgram.userId, userId), eq(trainingProgram.hevyDerived, true))).run(),
       tx
         .update(userGoal)
@@ -482,6 +484,7 @@ export const purgeAllHevyData = (at = new Date()): number =>
       tx.delete(weeklyProposal).where(eq(weeklyProposal.hevyDerived, true)).run(),
       tx.delete(weeklyEvaluation).where(eq(weeklyEvaluation.hevyDerived, true)).run(),
       tx.delete(workoutEvaluation).where(eq(workoutEvaluation.hevyDerived, true)).run(),
+      tx.delete(trainingCycle).where(eq(trainingCycle.hevyDerived, true)).run(),
       tx.delete(trainingProgram).where(eq(trainingProgram.hevyDerived, true)).run(),
       tx.update(userGoal).set({ targets: null, hevyDerived: false }).where(eq(userGoal.hevyDerived, true)).run(),
       tx.delete(hevyConnection).run(),

@@ -9,7 +9,7 @@ import { and, eq } from 'drizzle-orm';
 import { QUESTION_STATUS, RUN_STATUS } from '@platform/runner-host';
 import type { FakeDaemon } from '@platform/runner-host/testing';
 import { AGENT_RUN_EVENT_KIND, V0_RESULT_STATUS } from '@platform/runner-protocol';
-import { addDays, DEFAULT_TIMEZONE, localDate, weekStartOf, type AgentRunFeed, type LiftNotesResponse, type WorkoutBundle, type WorkoutEvaluationsResponse, type WorkoutEvaluationView } from '@jevi/contracts';
+import { addDays, DEFAULT_TIMEZONE, localDate, weekStartOf, type AgentRunFeed, type WorkoutBundle, type WorkoutEvaluationsResponse, type WorkoutEvaluationView } from '@jevi/contracts';
 import { syntheticHistory } from '@jevi/metrics';
 import app from '../app.js';
 import { getDb } from '../db/connection.js';
@@ -18,6 +18,7 @@ import { recordAudit } from '../queries/audit.js';
 import { listHevyWorkouts } from '../queries/hevy.js';
 import { getWorkoutEvaluation } from '../queries/workout.js';
 import type { AgentExt } from '../services/agent/host.js';
+import { ONE_VOICE_RULE, WHOLE_TRAINING_RULE } from '../services/agent/prompts.js';
 import { testUser } from '../testing/hevy-env.js';
 import { agentTestEnv, callTool, claim, confirmedDaemon, connectHevyRow, grantAiConsent, toolNames, type AgentTestHost } from '../testing/agent-env.js';
 import { storeHistory } from '../testing/metrics-env.js';
@@ -76,7 +77,6 @@ const evaluationFrom = (bundle: WorkoutBundle) => ({
   scores: bundle.fields.anchors.map((a) => ({ dimension: a.value.dimension, score: a.value.score })),
   findings: [{ area: 'training' as const, text: 'A steady session.', evidence: ['workout'] }],
   recommendations: [{ area: 'training' as const, text: 'Keep the same rest times.', success_metric: 'Same working sets next session', evidence: ['workout', bundle.fields.anchors[0]!.id] }],
-  lifts: [{ exercise: bundle.fields.exercises[0]!.value.templateId, note: 'Solid sets: keep going.' }],
 });
 
 test('de punta a punta: el run lee el bundle del entreno, el lint rechaza lo inventado y el titular la ve e informa', async () => {
@@ -92,9 +92,9 @@ test('de punta a punta: el run lee el bundle del entreno, el lint rechaza lo inv
 
   const { run, token, principal } = await claim(host, user.daemon!);
   assert.deepEqual([principal.run!.kind, principal.run!.subjectKind, principal.run!.hevyDerived], ['workout', 'workout', true], 'su sujeto es de hevy: nace marcado');
-  assert.ok(run.prompt.includes('workout/3') && run.prompt.includes(AGENT_TOOL.submitWorkoutEvaluation) && run.prompt.includes(AGENT_TOOL.askUser));
+  assert.ok(run.prompt.includes('workout/7') && run.prompt.includes(ONE_VOICE_RULE) && run.prompt.includes(WHOLE_TRAINING_RULE) && run.prompt.includes(AGENT_TOOL.submitWorkoutEvaluation) && run.prompt.includes(AGENT_TOOL.askUser));
   assert.deepEqual([run.policy.toolset.platformTools, toolNames(host, token)], [AGENT_KIND.workout.tools, AGENT_KIND.workout.tools]);
-  const early = await callTool(host, token, AGENT_TOOL.submitWorkoutEvaluation, { focus: 'ok', summary: 'ok', scores: [], findings: [], recommendations: [], lifts: [] });
+  const early = await callTool(host, token, AGENT_TOOL.submitWorkoutEvaluation, { focus: 'ok', summary: 'ok', scores: [], findings: [], recommendations: [] });
   assert.ok(!early.ok && early.text.includes(AGENT_TOOL.getWorkoutBundle), 'antes, el bundle');
 
   const sent = await callTool(host, token, AGENT_TOOL.getWorkoutBundle);
@@ -104,9 +104,9 @@ test('de punta a punta: el run lee el bundle del entreno, el lint rechaza lo inv
   assert.equal(getWorkoutEvaluation(user.userId, view.id)?.bundleHash, bundle.hash, 'se guarda el hash de lo enviado');
   assert.deepEqual(await callTool(host, token, AGENT_TOOL.getPriorWorkoutEvaluations), { ok: true, data: { evaluations: [] } });
 
-  const [lift] = evaluationFrom(bundle).lifts;
-  assert.ok((await callTool(host, token, AGENT_TOOL.getExerciseHistory, { exercise: lift!.exercise })).ok);
-  assert.deepEqual(Object.keys(getWorkoutEvaluation(user.userId, view.id)!.sent!.read!), [`exercise.${lift!.exercise}`], 'lo leído se guarda para poder citarlo');
+  const exercise = bundle.fields.exercises[0]!.value.templateId;
+  assert.ok((await callTool(host, token, AGENT_TOOL.getExerciseHistory, { exercise })).ok);
+  assert.deepEqual(Object.keys(getWorkoutEvaluation(user.userId, view.id)!.sent!.read!), [`exercise.${exercise}`], 'lo leído se guarda para poder citarlo');
 
   const valid = evaluationFrom(bundle);
   const invented = await callTool(host, token, AGENT_TOOL.submitWorkoutEvaluation, { ...valid, findings: [{ area: 'recovery', text: 'Sleep was short.', evidence: ['sleep'] }] });
@@ -120,10 +120,7 @@ test('de punta a punta: el run lee el bundle del entreno, el lint rechaza lo inv
   const [shown] = (await statusOf(user.token)).evaluations;
   assert.deepEqual((await statusOf(user.token, `?workout=${shown!.workoutId}`)).evaluations, [shown]);
   assert.deepEqual((await statusOf(user.token, '?workout=otro')).evaluations, []);
-  assert.deepEqual([shown!.status, shown!.live, shown!.evaluation?.schema, shown!.evaluation?.summary], ['done', false, 'workout_eval/2', valid.summary]);
-  const notes = (await (await app.request(`/api/weekly/lift?exercise=${lift!.exercise}`, { headers: cookie(user.token) })).json()) as LiftNotesResponse;
-  assert.deepEqual(notes.notes.map(({ source, note }) => [source, note]), [[{ kind: 'workout', workoutId }, lift!.note]]);
-  assert.equal((await app.request('/api/weekly/lift', { headers: cookie(user.token) })).status, 400);
+  assert.deepEqual([shown!.status, shown!.live, shown!.evaluation?.schema, shown!.evaluation?.summary], ['done', false, 'workout_eval/3', valid.summary]);
   assert.deepEqual(shown!.ai, { model: REPORTED_MODEL, provider: 'firstParty' });
   assert.equal((await send(testUser('workout-e2e-other').token, 'POST', `/api/workouts/evaluations/${view.id}/report`)).status, 404, 'solo el titular');
   assert.equal((await send(user.token, 'POST', `/api/workouts/evaluations/${view.id}/report`)).status, 204);

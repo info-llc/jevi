@@ -14,7 +14,7 @@ export { e1rm, setLoad, classifySets } from './training/sets.js';
 export { RP_LANDMARKS, volumeZone } from './training/volume.js';
 export { ADVICE_HISTORY_DAYS, exerciseAdvice, routineAdvice, type RoutineAdvice } from './training/advice.js';
 export { checkProgram, programCatalog, type CatalogExercise, type CheckedProgram, type DraftDay, type ProgramIssue } from './training/program.js';
-export { nextInProgram, nextRoutine, pickStands, ROTATION_DAYS, type RoutineUse } from './training/next.js';
+export { nextInCycle, nextRoutine, pickStands, ROTATION_DAYS, type RoutineUse } from './training/next.js';
 export { macroTargets, goalRate, floorKcal, checkTargets, MAINTAIN_TOLERANCE_KCAL, type TargetsReference } from './body/targets.js';
 export { tdeeWeeks, bmr, TDEE_LIMITS } from './body/tdee.js';
 export { weightTrend, weightSlope } from './body/weight.js';

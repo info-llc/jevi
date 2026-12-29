@@ -96,12 +96,12 @@ export interface NutrientDraft {
 export const emptyDraft = (): NutrientDraft => ({ kcal: '', protein: '', carbs: '', fat: '', fiber: '' });
 
 const draftText = (value: number | null): string => (value === null ? '' : String(Math.round(value * 100) / 100));
-export const nutrientsToDraft = ({ kcal, protein, carbs, fat, fiber }: Nutrients): NutrientDraft => ({
-  kcal: draftText(kcal),
-  protein: draftText(protein),
-  carbs: draftText(carbs),
-  fat: draftText(fat),
-  fiber: draftText(fiber),
+export const nutrientsToDraft = (nutrients: Nutrients): NutrientDraft => ({
+  kcal: draftText(nutrients.kcal),
+  protein: draftText(nutrients.protein),
+  carbs: draftText(nutrients.carbs),
+  fat: draftText(nutrients.fat),
+  fiber: draftText(nutrients.fiber),
 });
 
 /** los nutrientes con lo tecleado encima: lo que el formulario no enseña (azúcares, sal…) se queda; null si algo no vale */

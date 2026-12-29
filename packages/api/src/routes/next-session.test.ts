@@ -122,5 +122,5 @@ test('sin ninguna que toque también puede elegir', async () => {
   assert.deepEqual(await sessionOf(token), { next: null, routines: [{ id: 'ri-a', title: 'A' }] });
   assert.equal(await pick(token, { routineId: 'ri-a' }), 204);
   const next = await nextOf(token);
-  assert.deepEqual([next?.routineId, next?.picked, next?.lastDate, next?.program], ['ri-a', true, null, null]);
+  assert.deepEqual([next?.routineId, next?.picked, next?.lastDate, next?.cycle], ['ri-a', true, null, null]);
 });

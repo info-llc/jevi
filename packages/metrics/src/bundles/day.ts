@@ -6,10 +6,9 @@ import { trendAt } from '../body/weight.js';
 import { METRICS_VERSION } from '../version.js';
 import { round } from '../stats.js';
 import type { BuildOptions, History } from '../types.js';
-import { contextOf, dayIntakeOf, DIGITS, roundTargets } from './context.js';
+import { contextOf, dayIntakeOf, DIGITS, roundTargets, workoutFields } from './context.js';
 import { anchor, field, scoreAtLeast, scoreAtMost, seal } from './fields.js';
 import { WEEK_ANCHORS } from './week.js';
-import { setsOf } from '../training/summary.js';
 
 export const DAY_LOGGING_SCORE: Readonly<Record<DayStatus, number>> = { complete: 5, partial: 3, unlogged: 1 };
 
@@ -32,20 +31,7 @@ export function buildDayBundle(history: History, { asOf, goal }: BuildOptions, d
       carbs: round(targets.value.carbsG - (intake.value.carbs ?? 0), DIGITS.grams),
       fat: round(targets.value.fatG - (intake.value.fat ?? 0), DIGITS.grams),
     });
-  const workouts = history.workouts
-    .filter((workout) => workout.date === date && date <= asOf)
-    .sort((a, b) => a.startMs - b.startMs)
-    .map((workout) => {
-      const mine = ctx.exposures.filter((exposure) => exposure.workoutId === workout.id);
-      return field(`workout.${workout.id}`, workout.hevy_derived || mine.some((e) => e.hevy_derived), {
-        id: workout.id,
-        title: workout.title,
-        date: workout.date,
-        durationMin: workout.durationMin,
-        exercises: mine.length,
-        workingSets: round(setsOf(mine), DIGITS.sets),
-      });
-    });
+  const workouts = workoutFields(ctx, history.workouts.filter((workout) => workout.date === date && date <= asOf));
 
   const eaten = intake.value.status === 'complete' ? intake.value : null;
   const anchors = [

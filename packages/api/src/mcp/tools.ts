@@ -8,7 +8,7 @@
 // borra. las de la revisión semanal leen y escriben contra lo que se le envió al agente (get_metrics_bundle), y las de
 // la evaluación de un entreno, contra su get_workout_bundle (todo de hevy, con el mismo lint)
 import { z } from 'zod/v4';
-import { defineTool, imageContent, rawContent, TOOL_ACCESS, type JsonObject, type McpTool, type McpToolCall, type ToolAccess } from '@platform/mcp-server';
+import { defineTool, imageContent, rawContent, textContent, TOOL_ACCESS, type JsonObject, type McpTool, type McpToolCall, type ToolAccess } from '@platform/mcp-server';
 import {
   ANCHOR_DIMENSIONS,
   ANCHOR_SCORE,
@@ -68,6 +68,7 @@ import { getFood, lookupBarcode, searchFoods } from '../services/foods.js';
 import { dayLogView } from '../services/meals.js';
 import { agentAccess, runAccess, runAllowed } from '../services/agent/access.js';
 import { agentHost, type AgentPrincipal, type AgentRun } from '../services/agent/host.js';
+import { loopSent } from '../services/cycles.js';
 import { runAiLabel } from '../services/agent/runs.js';
 import { mealPhotos } from '../services/agent/photos.js';
 import { buildMealProposal, energyMismatch, type ProposalIssue } from '../services/agent/meal-proposal.js';
@@ -77,7 +78,7 @@ import { exerciseHistory, routines } from '../services/agent/training.js';
 import { routineChangeIssues, type RoutineChangeIssue } from '../services/hevy/routine-body.js';
 import { storedRoutine } from '../services/routines.js';
 import { oneLine, plainText } from '../services/agent/untrusted.js';
-import { citableOf, lintableText, lintEvaluation, lintNumbers, type Citable, type LintIssue } from '../services/agent/weekly-lint.js';
+import { citableOf, lintableText, lintEvaluation, lintNumbers, lintVoice, type Citable, type LintIssue } from '../services/agent/weekly-lint.js';
 import { WindowLimiter } from '../rate-limit.js';
 import {
   AGENT_BARCODE_LIMIT,
@@ -202,6 +203,10 @@ const remember = (principal: AgentPrincipal, key: string, value: unknown): void 
   }
 };
 
+// sin sangría: con la del registro, el bundle de una semana (o lo que recibe un programa) dobla su tamaño y el cli del
+// agente lo recorta
+const compact = (value: unknown) => rawContent([textContent(JSON.stringify(value))]);
+
 // lo que el run vio: la base de propose_meal
 const seen = (principal: AgentPrincipal, refs: readonly (FoodRef | null)[]): void =>
   recordAgentFoodRefs(
@@ -251,20 +256,21 @@ const LINT_HINT: Readonly<Record<LintIssue['code'], string>> = {
   score_delta: 'more than one point from the anchor needs a delta_reason',
   too_many_recommendations: `at most ${WEEKLY_EVAL_LIMITS.recommendations} recommendations`,
   missing_metric: 'each recommendation needs a measurable success metric',
-  missing_training: 'the bundle has training: at least one recommendation with area training',
-  unknown_exercise: 'use the templateId of one of the exercises in the bundle',
-  duplicate_exercise: 'one note per exercise',
+  missing_training: 'the bundle has training: review the workouts as a whole in training, with at least one recommendation with area training',
+  third_person: 'you write as jevi: leave its name out and write only your conclusion, without comparing it with jevi',
+  only_missing: 'this evidence only shows that nothing was logged: say it once in the summary and drop this item, or rest it on fields with data',
   number: 'this number is not in the bundle or in what you read after it: quote it as it came, or leave it out',
   separator: 'no thousands separators: write 1000, not 1,000, 1.000 or 1 000',
   digits: 'write numbers with the digits 0-9',
 };
 const issueList = (issues: readonly LintIssue[]): string => issues.map((issue) => `${issue.path}${issue.nth ? ` number #${issue.nth}` : ''}: ${issue.code} (${LINT_HINT[issue.code]})`).join('; ');
 
-// el motivo de una propuesta: en nfkc, limpio y sin números que no estén en lo enviado, la rutina leída o la propuesta
+// el motivo de una propuesta: en nfkc, limpio, sin nombrar a jevi y sin números que no estén en lo enviado, la rutina
+// leída o la propuesta
 function reasonOf(raw: string, citable: Citable): string {
   const reason = lintableText(raw, WEEKLY_EVAL_LIMITS.reason);
   if (!reason) throw new ToolUserError('the reason is empty');
-  const issues = lintNumbers('reason', reason, citable);
+  const issues = [...lintNumbers('reason', reason, citable), ...lintVoice('reason', reason)];
   if (issues.length) throw new ToolUserError(`proposal rejected: ${issueList(issues)}`);
   return reason;
 }
@@ -355,9 +361,10 @@ const evaluationInput = z
     recommendations: z
       .array(z.object({ area: areaInput, text: z.string().min(1).max(WEEKLY_EVAL_LIMITS.text), success_metric: z.string().max(WEEKLY_EVAL_LIMITS.metric), evidence: evidenceInput }).strict())
       .max(WEEKLY_EVAL_LIMITS.findings),
-    lifts: z.array(z.object({ exercise: z.string().min(1).max(HEVY_ID_MAX_CHARS), note: z.string().min(1).max(WEEKLY_EVAL_LIMITS.note) }).strict()).max(WEEKLY_EVAL_LIMITS.lifts),
   })
   .strict();
+// la semanal, además, los entrenos de la semana en conjunto
+const weeklyEvaluationInput = evaluationInput.extend({ training: z.string().max(WEEKLY_EVAL_LIMITS.training).optional() });
 const within = ({ min, max }: { min: number; max: number }) => z.number().int().min(min).max(max);
 const programInput = z
   .object({
@@ -629,7 +636,7 @@ export const agentTools: McpTool<AgentPrincipal>[] = [
   agentTool({
     name: AGENT_TOOL.getMetricsBundle,
     description:
-      "The week's metrics bundle computed by jevi (week_bundle/1): every field has an id to cite as evidence, and anchors are code-computed scores from 1 to 5. Also the user's goal and their own calorie and macro targets if they set any.",
+      "The week's metrics bundle computed by jevi (week_bundle/1): every field has an id to cite as evidence, and anchors are code-computed scores from 1 to 5. Also the user's goal, their own calorie and macro targets if they set any and, with training, the loop of routines they follow.",
     input: empty,
     access: TOOL_ACCESS.read,
     // sin la puerta de hevy, el historial sin hevy y además nutritionOnly; se guarda lo enviado con su hash
@@ -642,10 +649,11 @@ export const agentTools: McpTool<AgentPrincipal>[] = [
       const built = weekBundle(principal.userId, timeZone, evaluation.weekStart, goal, localDate(Date.now(), timeZone), { hevy });
       const bundle = hevy ? built : nutritionOnly(built);
       const userTargets = stored?.targets && (hevy || !stored.hevyDerived) ? stored.targets : null;
-      const derived = bundle.hevy_derived || (userTargets !== null && stored?.hevyDerived === true);
+      const loop = hevy ? loopSent(principal.userId, timeZone, Date.now()) : null;
+      const derived = bundle.hevy_derived || loop !== null || (userTargets !== null && stored?.hevyDerived === true);
       if (derived) hevyDerived(principal);
-      saveWeeklySent(principal.userId, evaluation.id, { bundle, goal, userTargets, ...(evaluation.sent?.read && { read: evaluation.sent.read }) }, derived);
-      return { bundle, goal, userTargets };
+      saveWeeklySent(principal.userId, evaluation.id, { bundle, goal, userTargets, ...(loop && { loop }), ...(evaluation.sent?.read && { read: evaluation.sent.read }) }, derived);
+      return compact({ bundle, goal, userTargets, ...(loop && { loop }) });
     },
   }),
   agentTool({
@@ -670,8 +678,8 @@ export const agentTools: McpTool<AgentPrincipal>[] = [
   agentTool({
     name: AGENT_TOOL.submitEvaluation,
     description:
-      'Submit the weekly review. jevi checks it in code against the bundle you received: evidence ids must be bundle field ids, every anchor gets one score (more than one point from it only with a delta_reason), every number must be one you received (the bundle, or an exercise or routine you read after it), each recommendation needs an area and a success metric, and lifts holds one note per exercise of the bundle. A rejected call costs one attempt; a later valid call replaces the earlier one.',
-    input: evaluationInput,
+      'Submit the weekly review. jevi checks it in code against the bundle you received: evidence ids must be bundle field ids, every anchor gets one score (more than one point from it only with a delta_reason), every number must be one you received (the bundle, or an exercise or routine you read after it), each recommendation needs an area and a success metric, and training reviews every workout of the week together when there are any. A rejected call costs one attempt; a later valid call replaces the earlier one.',
+    input: weeklyEvaluationInput,
     access: TOOL_ACCESS.write,
     handler: ({ principal, input }) => {
       const { evaluation, sent } = sentOf(principal);
@@ -686,7 +694,7 @@ export const agentTools: McpTool<AgentPrincipal>[] = [
   agentTool({
     name: AGENT_TOOL.getWorkoutBundle,
     description:
-      "The workout's bundle computed by jevi from Hevy (workout_bundle/1): every field has an id to cite as evidence (its exercises, volume, records and progression against earlier sessions), and anchors are code-computed scores from 1 to 5.",
+      "The workout's bundle computed by jevi from Hevy (workout_bundle/1): every field has an id to cite as evidence (its exercises, volume, records and progression against earlier sessions), and anchors are code-computed scores from 1 to 5. Also the loop of routines the user follows, if they set one.",
     input: empty,
     access: TOOL_ACCESS.read,
     // todo sale de hevy (scope hevy); se guarda lo enviado con su hash
@@ -695,9 +703,10 @@ export const agentTools: McpTool<AgentPrincipal>[] = [
       const { timeZone } = userOf(principal);
       const bundle = workoutBundle(principal.userId, timeZone, evaluation.workoutId, goalOf(getUserGoal(principal.userId)), localDate(Date.now(), timeZone));
       if (!bundle) throw new ToolUserError('this workout is no longer in Hevy');
+      const loop = loopSent(principal.userId, timeZone, Date.now());
       hevyDerived(principal);
-      saveWorkoutSent(principal.userId, evaluation.id, { bundle, ...(evaluation.sent?.read && { read: evaluation.sent.read }) });
-      return { bundle };
+      saveWorkoutSent(principal.userId, evaluation.id, { bundle, ...(loop && { loop }), ...(evaluation.sent?.read && { read: evaluation.sent.read }) });
+      return { bundle, ...(loop && { loop }) };
     },
   }),
   agentTool({
@@ -716,7 +725,7 @@ export const agentTools: McpTool<AgentPrincipal>[] = [
   agentTool({
     name: AGENT_TOOL.submitWorkoutEvaluation,
     description:
-      'Submit the workout evaluation. jevi checks it in code against the bundle you received: evidence ids must be bundle field ids, every anchor gets one score (more than one point from it only with a delta_reason), every number must be one you received (the bundle, or an exercise or routine you read after it), each recommendation needs an area and a success metric, and lifts holds one note per exercise of the bundle. A rejected call costs one attempt; a later valid call replaces the earlier one.',
+      'Submit the workout evaluation. jevi checks it in code against the bundle you received: evidence ids must be bundle field ids, every anchor gets one score (more than one point from it only with a delta_reason), every number must be one you received (the bundle, or an exercise or routine you read after it), and each recommendation needs an area and a success metric. A rejected call costs one attempt; a later valid call replaces the earlier one.',
     input: evaluationInput,
     access: TOOL_ACCESS.write,
     handler: ({ principal, input }) => {
@@ -741,7 +750,7 @@ export const agentTools: McpTool<AgentPrincipal>[] = [
       const brief = programBrief(principal.userId, program.prefs, Date.now());
       hevyDerived(principal);
       saveProgramSent(principal.userId, program.id, { brief, ...(program.sent?.read && { read: program.sent.read }) });
-      return brief;
+      return compact(brief);
     },
   }),
   agentTool({

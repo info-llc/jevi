@@ -1,8 +1,8 @@
 // el lint de submit_evaluation y de submit_workout_evaluation (plan §9), en código y contra lo que se envió al agente (el
 // bundle de la semana o del entreno): cada id de evidencia es un campo
 // del bundle enviado; cada ancla lleva su puntuación, a ±1 del código o con delta_reason; las
-// recomendaciones, hasta su tope y con su métrica de éxito, con alguna de entreno si el bundle lo trae; cada ejercicio
-// comentado es del bundle, una vez; y cada número citado está en lo enviado (a un 1 % o redondeado),
+// recomendaciones, hasta su tope y con su métrica de éxito, con alguna de entreno si el bundle lo trae; la
+// semanal con entrenos los repasa en conjunto (training); ninguna observación ni recomendación se apoya solo en lo que falta por registrar; ningún texto nombra a jevi, que es quien habla; y cada número citado está en lo enviado (a un 1 % o redondeado),
 // salvo los enteros pequeños sin decimales. el texto llega en nfkc (lo que se guarda es lo que se miró), limpio y con su
 // tope: sin dígitos no ascii ni separadores de miles (1.000, 1,000 o 1 000 no son un 1). los problemas no llevan
 // valores: la ruta del campo, un código y, en un número, su ordinal dentro de ese texto
@@ -16,12 +16,12 @@ import {
   type UserTargets,
   type WeekBundle,
   type ReviewArea,
-  type ReviewLift,
   type WeeklyFinding,
   type WeeklyRecommendation,
   type WeeklyScore,
   type WorkoutBundle,
 } from '@jevi/contracts';
+import type { LoopSent } from '../../db/schema.js';
 import { WEEKLY_LINT } from '../../constants.js';
 import { oneLine, plainText } from './untrusted.js';
 
@@ -31,7 +31,8 @@ export interface EvaluationInput {
   scores: { dimension: AnchorDimension; score: number; delta_reason?: string | undefined }[];
   findings: { area: ReviewArea; text: string; evidence: string[] }[];
   recommendations: { area: ReviewArea; text: string; success_metric: string; evidence: string[] }[];
-  lifts: { exercise: string; note: string }[];
+  // solo la semanal
+  training?: string | undefined;
 }
 
 export const LINT_ISSUES = [
@@ -44,8 +45,8 @@ export const LINT_ISSUES = [
   'too_many_recommendations',
   'missing_metric',
   'missing_training',
-  'unknown_exercise',
-  'duplicate_exercise',
+  'only_missing',
+  'third_person',
   'number',
   'separator',
   'digits',
@@ -66,6 +67,7 @@ export interface LintSent {
   bundle: WeekBundle | WorkoutBundle;
   goal?: Goal;
   userTargets?: UserTargets | null;
+  loop?: LoopSent;
   read?: Record<string, unknown>;
 }
 
@@ -78,9 +80,27 @@ const NON_ASCII_DIGIT_RE = /(?![0-9])\p{Nd}/u;
 const NFKC = 'NFKC';
 const EPSILON = 1e-9;
 const ANCHOR_SLACK = 1;
+const OWN_NAME_RE = /\bjevi\b/i;
+const LOGGING: AnchorDimension = 'logging';
 
 const isField = (node: unknown): node is Field<unknown> => typeof node === 'object' && node !== null && 'id' in node && 'value' in node;
 const fieldsOf = (fields: LintSent['bundle']['fields']): Field<unknown>[] => Object.values(fields).flatMap((value) => (Array.isArray(value) ? value : [value])).filter(isField);
+
+// los campos de la semana que solo dicen que falta registro: eso va una vez, en el resumen
+function missingIds(bundle: LintSent['bundle']): ReadonlySet<string> {
+  if (!('weekStart' in bundle)) return new Set();
+  const { intake, weight, tdee, training, deload, volume, anchors } = bundle.fields;
+  const missing = new Set(
+    [
+      intake?.value.completeDays === 0 ? intake : null,
+      weight && weight.value.date < bundle.weekStart ? weight : null,
+      tdee?.value.reason ? tdee : null,
+      ...(training?.value.workouts === 0 ? [training, deload, ...volume] : []),
+    ].flatMap((f) => (f ? [f.id] : [])),
+  );
+  const empty = anchors.filter(({ value }) => value.dimension === LOGGING || value.basis.every((id) => missing.has(id)));
+  return new Set([...missing, ...empty.map((f) => f.id)]);
+}
 
 // cada hoja numérica (o de texto) de lo enviado
 function leaves(node: unknown, out: { numbers: number[]; strings: string[] }): void {
@@ -116,11 +136,11 @@ export function citableOf(sent: LintSent, extra: unknown = null): Citable {
   const ids = new Set(fieldsOf(sent.bundle.fields).map((f) => f.id));
   const sentLeaves = { numbers: [] as number[], strings: [] as string[] };
   const extraLeaves = { numbers: [] as number[], strings: [] as string[] };
-  leaves({ fields: sent.bundle.fields, goal: sent.goal, userTargets: sent.userTargets, read: sent.read }, sentLeaves);
+  leaves({ fields: sent.bundle.fields, goal: sent.goal, userTargets: sent.userTargets, loop: sent.loop, read: sent.read }, sentLeaves);
   leaves(extra, extraLeaves);
   const week = 'weekStart' in sent.bundle ? [sent.bundle.weekStart, sent.bundle.weekEnd] : [];
   const dates = [...week, ...sentLeaves.strings.filter((leaf) => LOCAL_DATE_RE.test(leaf))];
-  const literals = [...new Set([...ids, ...dates, ...extraLeaves.strings])].filter(Boolean).sort((a, b) => b.length - a.length);
+  const literals = [...new Set([...ids, ...dates, ...(sent.loop ? citableData(sent.loop).literals : []), ...extraLeaves.strings])].filter(Boolean).sort((a, b) => b.length - a.length);
   return { numbers: [...sentLeaves.numbers, ...extraLeaves.numbers], literals, ids };
 }
 
@@ -149,29 +169,36 @@ export function lintNumbers(path: string, value: string, citable: Citable): Lint
   return issues;
 }
 
+/** quien habla es jevi: un texto que la nombra habla de ella como de otro */
+export const lintVoice = (path: string, value: string): LintIssue[] => (OWN_NAME_RE.test(value) ? [{ path, code: 'third_person' }] : []);
+
 /** el texto de una evaluación o una propuesta como se guarda: en nfkc y limpio, con su tope */
 export const lintableText = (raw: string, max: number, clean = oneLine): string => clean(raw.normalize(NFKC), max) ?? '';
 
 export function lintEvaluation<S extends string>(input: EvaluationInput, sent: LintSent, schema: S): LintResult<S> {
   const citable = citableOf(sent);
+  const missing = missingIds(sent.bundle);
   const anchors = new Map(sent.bundle.fields.anchors.map((a) => [a.value.dimension, a.value.score]));
   const issues: LintIssue[] = [];
 
   const text = (path: string, raw: string, max: number, clean = oneLine, emptyCode: LintIssueCode = 'empty'): string => {
     const value = lintableText(raw, max, clean);
     if (!value) issues.push({ path, code: emptyCode });
-    issues.push(...lintNumbers(path, value, citable));
+    issues.push(...lintNumbers(path, value, citable), ...lintVoice(path, value));
     return value;
   };
   const evidence = (path: string, list: readonly string[]): string[] => {
     list.forEach((id, i) => {
       if (!citable.ids.has(id)) issues.push({ path: `${path}.evidence[${i}]`, code: 'unknown_id' });
     });
+    if (list.every((id) => missing.has(id))) issues.push({ path, code: 'only_missing' });
     return [...new Set(list)];
   };
 
   const focus = text('focus', input.focus, WEEKLY_EVAL_LIMITS.focus);
   const summary = text('summary', input.summary, WEEKLY_EVAL_LIMITS.summary, plainText);
+  const trained = 'weekStart' in sent.bundle && (sent.bundle.fields.training?.value.workouts ?? 0) > 0;
+  const training = trained ? text('training', input.training ?? '', WEEKLY_EVAL_LIMITS.training, plainText, 'missing_training') : null;
   const seen = new Set<AnchorDimension>();
   const scores = input.scores.flatMap((score, i): WeeklyScore[] => {
     const path = `scores[${i}]`;
@@ -198,16 +225,5 @@ export function lintEvaluation<S extends string>(input: EvaluationInput, sent: L
     };
   });
   if (sent.bundle.fields.advice.length && !input.recommendations.some((rec) => rec.area === 'training')) issues.push({ path: 'recommendations', code: 'missing_training' });
-  const titles = new Map(sent.bundle.fields.exercises.map(({ value }) => [value.templateId, value.title]));
-  const commented = new Set<string>();
-  const lifts = input.lifts.flatMap((lift, i): ReviewLift[] => {
-    const path = `lifts[${i}]`;
-    const title = titles.get(lift.exercise);
-    if (title === undefined) issues.push({ path, code: 'unknown_exercise' });
-    else if (commented.has(lift.exercise)) issues.push({ path, code: 'duplicate_exercise' });
-    commented.add(lift.exercise);
-    const note = text(`${path}.note`, lift.note, WEEKLY_EVAL_LIMITS.note);
-    return title === undefined ? [] : [{ exercise: lift.exercise, title, note }];
-  });
-  return issues.length ? { issues } : { evaluation: { schema, focus, summary, scores, findings, recommendations, lifts } };
+  return issues.length ? { issues } : { evaluation: { schema, focus, summary, training, scores, findings, recommendations } };
 }

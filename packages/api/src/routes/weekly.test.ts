@@ -26,7 +26,7 @@ import {
 } from '../queries/weekly.js';
 import { recordAudit } from '../queries/audit.js';
 import { scheduleWeeklyEvaluations } from '../services/agent/weekly.js';
-import { WEEKLY_WELLBEING_RULE } from '../services/agent/prompts.js';
+import { MISSING_ONCE_RULE, ONE_VOICE_RULE, WEEKLY_WELLBEING_RULE } from '../services/agent/prompts.js';
 import type { AgentExt } from '../services/agent/host.js';
 import { hevyDerivedCounts, testUser, totalOf } from '../testing/hevy-env.js';
 import { agentTestEnv, callTool, claim, confirmedDaemon, connectHevyRow, grantAiConsent, type AgentTestHost } from '../testing/agent-env.js';
@@ -82,7 +82,6 @@ const evaluationFrom = (bundle: WeekBundle) => ({
   scores: bundle.fields.anchors.map((a) => ({ dimension: a.value.dimension, score: a.value.score })),
   findings: [{ area: 'nutrition' as const, text: 'Logging was consistent.', evidence: ['intake'] }],
   recommendations: [{ area: 'nutrition' as const, text: 'Keep logging every meal.', success_metric: 'Every day complete', evidence: ['intake', 'anchor.logging'] }],
-  lifts: [],
 });
 
 test('de punta a punta: el run lee el bundle, el lint rechaza lo inventado, propone objetivos y el titular los confirma', async () => {
@@ -96,10 +95,12 @@ test('de punta a punta: el run lee el bundle, el lint rechaza lo inventado, prop
   assert.equal(audits(user.userId, 'ai.weekly').length, 1, 'y no gasta cupo');
 
   const { run, token, principal } = await claim(host, user.daemon!);
-  assert.ok(run.prompt.includes('weekly/4') && run.prompt.includes(AGENT_TOOL.submitEvaluation));
+  assert.ok(run.prompt.includes('weekly/8') && run.prompt.includes(AGENT_TOOL.submitEvaluation));
   assert.ok(run.prompt.includes(WEEKLY_WELLBEING_RULE), 'el prompt nunca deja felicitar un déficit');
+  assert.ok(run.prompt.includes(ONE_VOICE_RULE), 'la revisión es de jevi');
+  assert.ok(run.prompt.includes(MISSING_ONCE_RULE) && run.prompt.includes("doesn't carry the user's training"), 'lo que falta, una vez; de los entrenos que no recibe, nada');
   assert.ok(!run.policy.toolset.platformTools.includes(AGENT_TOOL.proposeRoutineChange), 'sin la puerta de hevy, sin cambios de rutina');
-  const early = await callTool(host, token, AGENT_TOOL.submitEvaluation, { focus: 'ok', summary: 'ok', scores: [], findings: [], recommendations: [], lifts: [] });
+  const early = await callTool(host, token, AGENT_TOOL.submitEvaluation, { focus: 'ok', summary: 'ok', scores: [], findings: [], recommendations: [] });
   assert.ok(!early.ok && early.text.includes(AGENT_TOOL.getMetricsBundle), 'antes, el bundle');
 
   const sent = await callTool(host, token, AGENT_TOOL.getMetricsBundle);
@@ -128,6 +129,8 @@ test('de punta a punta: el run lee el bundle, el lint rechaza lo inventado, prop
   assert.ok(!cut.ok && cut.text.includes('kcal_rate'), 'mantener no admite un corte');
   const madeUp = await callTool(host, token, AGENT_TOOL.proposeTargets, { kcal: tdee, protein_g: proteinG, fat_g: fatG, reason: 'You burned 98765 kcal.' });
   assert.ok(!madeUp.ok && madeUp.text.includes('reason number #1: number'), 'el motivo pasa el lint de números');
+  const named = await callTool(host, token, AGENT_TOOL.proposeTargets, { kcal: tdee, protein_g: proteinG, fat_g: fatG, reason: 'jevi set them too low.' });
+  assert.ok(!named.ok && named.text.includes('reason: third_person'), 'ni la nombra');
   const proposed = await callTool(host, token, AGENT_TOOL.proposeTargets, { kcal: tdee, protein_g: proteinG, fat_g: fatG, reason: `Match your expenditure of ${tdee} kcal.` });
   assert.ok(proposed.ok && proposed.data.status === 'proposed' && proposed.data.carbsG > 0);
   assert.deepEqual(await callTool(host, token, AGENT_TOOL.submitEvaluation, valid), { ok: true, data: { status: 'accepted' } });
@@ -139,7 +142,7 @@ test('de punta a punta: el run lee el bundle, el lint rechaza lo inventado, prop
   const shown = (await statusOf(user.token)).evaluation!;
   assert.deepEqual([shown.status, shown.live], ['done', false]);
   assert.deepEqual(shown.ai, { model: REPORTED_MODEL, provider: 'firstParty' });
-  assert.deepEqual([shown.evaluation!.summary, shown.evaluation!.focus, shown.evaluation!.schema], [valid.summary, valid.focus, 'weekly_eval/2']);
+  assert.deepEqual([shown.evaluation!.summary, shown.evaluation!.focus, shown.evaluation!.schema], [valid.summary, valid.focus, 'weekly_eval/3']);
   const latest = (await (await get(user.token, '/api/weekly/latest')).json()) as LatestReviewResponse;
   assert.deepEqual([latest.review?.weekStart, latest.review?.focus, latest.review?.recommendations.length], [LAST_WEEK, valid.focus, 1]);
   assert.deepEqual(await (await get(testUser('weekly-latest-none').token, '/api/weekly/latest')).json(), { review: null });
