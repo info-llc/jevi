@@ -30,6 +30,7 @@ import {
   weightEntry,
   trainingProgram,
   workoutEvaluation,
+  workoutFeedback,
 } from '../db/schema.js';
 import { DELETION_SUBJECT_USER_PREFIX, type AuditCounts } from '../constants.js';
 
@@ -54,6 +55,7 @@ export const purgeHealthData = (userId: number, at = new Date()): AuditCounts =>
       weeklyProposals: tx.delete(weeklyProposal).where(eq(weeklyProposal.userId, userId)).run().changes,
       weeklyEvaluations: tx.delete(weeklyEvaluation).where(eq(weeklyEvaluation.userId, userId)).run().changes,
       workoutEvaluations: tx.delete(workoutEvaluation).where(eq(workoutEvaluation.userId, userId)).run().changes,
+      workoutFeedback: tx.delete(workoutFeedback).where(eq(workoutFeedback.userId, userId)).run().changes,
       programs: tx.delete(trainingProgram).where(eq(trainingProgram.userId, userId)).run().changes,
       goals: tx.delete(userGoal).where(eq(userGoal.userId, userId)).run().changes,
       mealItems: tx.delete(mealItem).where(eq(mealItem.userId, userId)).run().changes,

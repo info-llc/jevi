@@ -11,7 +11,7 @@ import { getDb } from '../db/connection.js';
 import { authSession, consents, deletionLedger, hevyConnection, hevyWorkout, routineProposal } from '../db/schema.js';
 import { getHevyConnection, listDueHevyConnections } from '../queries/hevy.js';
 import { hevySyncIdle, syncHevy } from '../services/hevy/sync.js';
-import { createWorkoutEvaluation } from '../queries/workout.js';
+import { createWorkoutEvaluation, saveWorkoutFeedback } from '../queries/workout.js';
 import { applyRoutineProposal } from '../services/routines.js';
 import { consentRequest, hevyDerivedCounts, hevyTestEnv, TEST_CLIENT, TEST_ORIGIN, testUser, totalOf } from '../testing/hevy-env.js';
 import { makeRoutine, makeWorkout } from '../testing/fake-hevy.js';
@@ -256,6 +256,7 @@ test('desconectar purga toda fila hevy_derived del titular en la petición, aunq
   await connect(token, 'h-purge');
   await connect(other.token, 'h-purge-other');
   createWorkoutEvaluation(userId, 'p1', 'button');
+  saveWorkoutFeedback(userId, 'p1', { rating: 2, note: 'mal día' });
   assert.ok(Object.values(hevyDerivedCounts(userId)).filter((n) => n > 0).length >= 7);
   assert.equal(hevyDerivedCounts(userId).routine_proposal, 1);
   assert.equal(hevyDerivedCounts(userId).workout_evaluation, 1, 'la evaluación de un entreno nace hevy_derived');

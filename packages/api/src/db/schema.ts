@@ -42,6 +42,7 @@ import {
   type WeeklyEvaluation,
   type WorkoutBundle,
   type WorkoutEvaluation,
+  type WorkoutFeedback,
   type Program,
   type ProgramPrefs,
 } from '@jevi/contracts';
@@ -585,12 +586,19 @@ export const agentOptIn = sqliteTable(
   (t) => [primaryKey({ columns: [t.userId, t.kind] })],
 );
 
+// la opinión del titular de un entreno de la semana; `workout` es el id de su campo en el bundle
+export interface WeekWorkoutFeedback extends WorkoutFeedback {
+  workout: string;
+}
+
 // lo que recibió el agente con get_metrics_bundle: el bundle tras la puerta de hevy, el objetivo y los objetivos propios
 // (si la puerta los deja). el lint compara la evaluación con esto, no con un bundle recalculado
 export interface WeeklySent {
   bundle: WeekBundle;
   goal: Goal;
   userTargets: UserTargets | null;
+  // lo que opinó el titular de los entrenos de la semana
+  feedback?: WeekWorkoutFeedback[];
   // lo que además leyó de un ejercicio o de una rutina: también se puede citar
   read?: Record<string, unknown>;
 }
@@ -649,6 +657,8 @@ export const weeklyProposal = sqliteTable(
 // lo que recibió el agente con get_workout_bundle (el bundle del entreno, todo de hevy): el lint compara con esto
 export interface WorkoutSent {
   bundle: WorkoutBundle;
+  // lo que opinó el titular, si dijo algo
+  feedback?: WorkoutFeedback;
   read?: Record<string, unknown>;
 }
 
@@ -678,6 +688,21 @@ export const workoutEvaluation = sqliteTable(
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
   },
   (t) => [uniqueIndex('uq_workout_evaluation_workout').on(t.userId, t.workoutId), index('idx_workout_evaluation_user_run').on(t.userId, t.runId)],
+);
+
+// la valoración (de 1 a 5) y la nota del titular sobre un entreno: hevy no las guarda. sin el entreno no dicen nada: nacen
+// hevy_derived y se borran con él al desconectar
+export const workoutFeedback = sqliteTable(
+  'workout_feedback',
+  {
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    workoutId: text('workout_id').notNull(),
+    rating: integer('rating'),
+    note: text('note'),
+    hevyDerived: hevyDerived(),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.workoutId] })],
 );
 
 // ---------- programas de entreno ----------

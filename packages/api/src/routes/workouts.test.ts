@@ -9,7 +9,7 @@ import { and, eq } from 'drizzle-orm';
 import { QUESTION_STATUS, RUN_STATUS } from '@platform/runner-host';
 import type { FakeDaemon } from '@platform/runner-host/testing';
 import { AGENT_RUN_EVENT_KIND, V0_RESULT_STATUS } from '@platform/runner-protocol';
-import { addDays, DEFAULT_TIMEZONE, localDate, weekStartOf, type AgentRunFeed, type WorkoutBundle, type WorkoutEvaluationsResponse, type WorkoutEvaluationView } from '@jevi/contracts';
+import { addDays, DEFAULT_TIMEZONE, localDate, weekStartOf, type AgentRunFeed, type WorkoutBundle, WORKOUT_NOTE_MAX_CHARS, type WorkoutEvaluationsResponse, type WorkoutEvaluationView, type WorkoutFeedback } from '@jevi/contracts';
 import { syntheticHistory } from '@jevi/metrics';
 import app from '../app.js';
 import { getDb } from '../db/connection.js';
@@ -92,7 +92,7 @@ test('de punta a punta: el run lee el bundle del entreno, el lint rechaza lo inv
 
   const { run, token, principal } = await claim(host, user.daemon!);
   assert.deepEqual([principal.run!.kind, principal.run!.subjectKind, principal.run!.hevyDerived], ['workout', 'workout', true], 'su sujeto es de hevy: nace marcado');
-  assert.ok(run.prompt.includes('workout/5') && run.prompt.includes(WHOLE_TRAINING_RULE) && run.prompt.includes(AGENT_TOOL.submitWorkoutEvaluation) && run.prompt.includes(AGENT_TOOL.askUser));
+  assert.ok(run.prompt.includes('workout/6') && run.prompt.includes(WHOLE_TRAINING_RULE) && run.prompt.includes(AGENT_TOOL.submitWorkoutEvaluation) && run.prompt.includes(AGENT_TOOL.askUser));
   assert.deepEqual([run.policy.toolset.platformTools, toolNames(host, token)], [AGENT_KIND.workout.tools, AGENT_KIND.workout.tools]);
   const early = await callTool(host, token, AGENT_TOOL.submitWorkoutEvaluation, { focus: 'ok', summary: 'ok', scores: [], findings: [], recommendations: [] });
   assert.ok(!early.ok && early.text.includes(AGENT_TOOL.getWorkoutBundle), 'antes, el bundle');
@@ -102,6 +102,7 @@ test('de punta a punta: el run lee el bundle del entreno, el lint rechaza lo inv
   const bundle = sent.data.bundle as WorkoutBundle;
   assert.deepEqual([bundle.fields.workout?.value.id, bundle.hevy_derived], [workoutId, true]);
   assert.equal(getWorkoutEvaluation(user.userId, view.id)?.bundleHash, bundle.hash, 'se guarda el hash de lo enviado');
+  assert.ok(!('feedback' in sent.data), 'sin opinión, no va');
   assert.deepEqual(await callTool(host, token, AGENT_TOOL.getPriorWorkoutEvaluations), { ok: true, data: { evaluations: [] } });
 
   const exercise = bundle.fields.exercises[0]!.value.templateId;
@@ -292,4 +293,38 @@ test('una pregunta con un enlace se cierra al acabar el turno: con la evaluació
   assert.equal(host.runs.get(user.userId, view.runId!)?.status, RUN_STATUS.done);
   assert.equal(host.questions.get(user.userId, asked.data.questionId)?.status, QUESTION_STATUS.canceled);
   assert.deepEqual([(await statusOf(user.token)).evaluations[0]!.status, (await statusOf(user.token)).evaluations[0]!.question], ['done', null]);
+});
+
+test('la valoración y la nota de un entreno: solo de su titular, se corrigen y se quitan, y la revisión las recibe y puede citarlas', async () => {
+  const user = await workoutUser('workout-feedback');
+  const [workoutId, , deleted] = user.workouts;
+  const save = (body: unknown, token = user.token) => send(token, 'PUT', '/api/workouts/feedback', body);
+  const stored = async (token = user.token) => (await (await app.request(`/api/workouts/feedback?workout=${workoutId}`, { headers: cookie(token) })).json()) as WorkoutFeedback;
+  const none: WorkoutFeedback = { rating: null, note: null };
+  assert.deepEqual(await stored(), none);
+  const invalid = [{ rating: 0 }, { rating: 6 }, { rating: 2.5 }, { note: 'x'.repeat(WORKOUT_NOTE_MAX_CHARS + 1) }, { extra: 1 }];
+  for (const change of invalid) assert.equal((await save({ workoutId, ...none, ...change })).status, 400, JSON.stringify(change).slice(0, 40));
+  assert.equal((await save({ workoutId: 'no-such-workout', rating: 3, note: null })).status, 404);
+  getDb().update(hevyWorkout).set({ deletedAt: new Date() }).where(and(eq(hevyWorkout.userId, user.userId), eq(hevyWorkout.id, deleted!))).run();
+  assert.equal((await save({ workoutId: deleted, rating: 3, note: null })).status, 404, 'uno borrado en hevy');
+
+  const other = testUser('workout-feedback-other').token;
+  assert.equal((await save({ workoutId, rating: 5, note: null }, other)).status, 404, 'el entreno de otro titular no existe');
+  assert.deepEqual(await (await save({ workoutId, rating: 4, note: null })).json(), { rating: 4, note: null });
+  const opinion: WorkoutFeedback = { rating: 2, note: 'Dormí 347 minutos.\nMe dolía el hombro.' };
+  assert.deepEqual(await (await save({ workoutId, rating: 2, note: '  Dormí 347\u200b minutos.\r\nMe dolía el hombro. ' })).json(), opinion, 'la sustituye, limpia');
+  assert.deepEqual([await stored(), await stored(other)], [opinion, none]);
+
+  const view = (await (await requestWorkout(user.token, workoutId!)).json()) as WorkoutEvaluationView;
+  const { run, token } = await claim(host, user.daemon!);
+  assert.ok(!run.prompt.includes('347'), 'la nota nunca va en el prompt');
+  const sent = await callTool(host, token, AGENT_TOOL.getWorkoutBundle);
+  assert.ok(sent.ok);
+  assert.deepEqual([sent.data.feedback, getWorkoutEvaluation(user.userId, view.id)!.sent!.feedback], [opinion, opinion]);
+  const valid = evaluationFrom(sent.data.bundle as WorkoutBundle);
+  assert.equal((await callTool(host, token, AGENT_TOOL.submitWorkoutEvaluation, { ...valid, summary: 'You slept 98765 minutes.' })).ok, false);
+  assert.ok((await callTool(host, token, AGENT_TOOL.submitWorkoutEvaluation, { ...valid, summary: 'You slept 347 minutes.' })).ok, 'un número de su nota se puede citar');
+
+  assert.deepEqual(await (await save({ workoutId, rating: null, note: ' ' })).json(), none);
+  assert.deepEqual(await stored(), none, 'sin nada, no queda fila');
 });
