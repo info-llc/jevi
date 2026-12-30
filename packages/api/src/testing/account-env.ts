@@ -35,14 +35,14 @@ const send = (token: string, method: string, path: string, body?: unknown) =>
   app.request(path, { method, headers: { ...cookie(token), ...WRITE }, body: body === undefined ? undefined : JSON.stringify(body) });
 const nutrients = (kcal: number) => ({ kcal, protein: 0, carbs: 0, fat: 0, fiber: null, sugars: null, satFat: null, salt: null, alcohol: null });
 
-// todo lo que se puede registrar: comida con línea (guardada también como receta), estado del día, alimento
-// propio, otra receta, escaneo (off_seen), pesos manual y de hevy el mismo día, lo que deja un agente (estimación con su
+// todo lo que se puede registrar: comida con línea, estado del día, alimento
+// propio, recetas, escaneo (off_seen), pesos manual y de hevy el mismo día, lo que deja un agente (estimación con su
 // foto, su run, alimento visto, respuesta), el objetivo con objetivos propios, una revisión semanal con su propuesta y
 // la evaluación de un entreno con lo que opinó de él
 export async function logEverything(userId: number, token: string): Promise<void> {
   assert.equal((await send(token, 'POST', '/api/meals', { localDate: SEED_DAY, slot: 'lunch', items: [{ ref: FIXTURE_FOODS.chicken, grams: 150, basis: 'grams' }] })).status, 201);
   assert.equal((await send(token, 'PUT', `/api/days/${SEED_DAY}/completeness`, { completeness: 'complete' })).status, 200);
-  assert.equal((await send(token, 'POST', '/api/recipes', { name: 'Comida de siempre', localDate: SEED_DAY, slot: 'lunch' })).status, 201);
+  assert.equal((await send(token, 'POST', '/api/recipes', { name: 'Comida de siempre', servings: 1, items: [{ ref: FIXTURE_FOODS.chicken, grams: 150 }] })).status, 201);
   const recipeBody = { name: 'Arroz con pollo', servings: 2, items: [{ ref: FIXTURE_FOODS.chicken, grams: 300 }] };
   assert.equal((await send(token, 'POST', '/api/recipes', recipeBody)).status, 201);
   assert.equal((await send(token, 'POST', '/api/foods/mine', { name: 'Tortilla de patatas', brand: null, ean: '8480000160164', servingG: 150, per100: nutrients(190) })).status, 201);

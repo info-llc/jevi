@@ -1,7 +1,7 @@
 // cliente tipado de la api de jevi sobre el transporte compartido de @platform/ui
 import { error } from '@sveltejs/kit';
 import { ApiError, createHttp } from '@platform/ui/http';
-import { CONSENT_ERROR, DEMO_PATHS, FOOD_SEARCH_QUERY, HEVY_WORKOUTS_QUERY, MEAL_PHOTO_FIELD, WEEKLY_QUERY, WORKOUT_EVALUATIONS_QUERY, WORKOUT_FEEDBACK_QUERY, type MealPhotoEstimateFields } from '@jevi/contracts';
+import { CONSENT_ERROR, DEMO_PATHS, FOOD_SEARCH_QUERY, HEVY_WORKOUTS_QUERY, INGREDIENTS_GOAL, MEAL_PHOTO_FIELD, WEEKLY_QUERY, WORKOUT_EVALUATIONS_QUERY, WORKOUT_FEEDBACK_QUERY, type MealPhotoEstimateFields } from '@jevi/contracts';
 import { HTTP_NOT_FOUND } from '$lib/constants';
 import { OAUTH_DECISION_PATH, OAUTH_REQUEST_PATH } from '$lib/paths';
 import type { RunnerConsentDetail, RunnerDecision } from '$lib/runner';
@@ -28,6 +28,7 @@ import type {
   Locale,
   MealCreateRequest,
   MealEstimateConfirm,
+  MealEstimateConfirmed,
   MealEstimateRequest,
   MealEstimatesResponse,
   MealEstimateView,
@@ -37,8 +38,8 @@ import type {
   MealTextResponse,
   MeResponse,
   PrefsPatch,
+  PlateUpdate,
   Recipe,
-  RecipeFromDay,
   RecipeInput,
   RecipesResponse,
   RoutineProposalDecision,
@@ -105,11 +106,14 @@ export const api = {
   logMeal: (meal: MealCreateRequest) => post<DayLogResponse>('/api/meals', meal),
   // el texto va en el cuerpo: ni en la url ni en un log
   parseMealText: (text: string) => post<MealTextResponse>('/api/meals/parse', { text }),
+  recipe: (id: number) => get<Recipe>(`/api/recipes/${id}`),
   recipes: () => get<RecipesResponse>('/api/recipes'),
-  // con los ingredientes, o con lo registrado un día en un momento
-  createRecipe: (recipe: RecipeInput | RecipeFromDay) => post<Recipe>('/api/recipes', recipe),
+  createRecipe: (recipe: RecipeInput) => post<Recipe>('/api/recipes', recipe),
   updateRecipe: (id: number, recipe: RecipeInput) => put<Recipe>(`/api/recipes/${id}`, recipe),
   deleteRecipe: (id: number) => del<void>(`/api/recipes/${id}`),
+  // un plato entero: su comida y sus ingredientes
+  updatePlate: (id: number, plate: PlateUpdate) => put<void>(`/api/meals/${id}`, plate),
+  removeMeal: (id: number) => del<void>(`/api/meals/${id}`),
   updateItem: (id: number, change: MealItemPatch) => patch<MealItemView>(`/api/meal-items/${id}`, change),
   // una línea de receta, por sus ingredientes
   splitItem: (id: number) => post<void>(`/api/meal-items/${id}/split`),
@@ -124,8 +128,10 @@ export const api = {
   pingAgent: () => post<AgentStatusResponse>('/api/agent/ping'),
   simulatePairing: (backend: SimulatedBackend) => post<AgentStatusResponse>('/api/agent/simulate', { backend }),
   mealEstimates: (date: string) => get<MealEstimatesResponse>(`/api/meal-estimates?${query({ date })}`),
+  // las que añaden ingredientes a la receta que se edita
+  ingredientEstimates: () => get<MealEstimatesResponse>(`/api/meal-estimates?${query({ goal: INGREDIENTS_GOAL })}`),
   requestMealEstimate: (request: MealEstimateRequest) => post<MealEstimateView>('/api/meal-estimates', request),
-  confirmMealEstimate: (id: number, body: MealEstimateConfirm) => post<DayLogResponse>(`/api/meal-estimates/${id}/confirm`, body),
+  confirmMealEstimate: (id: number, body: MealEstimateConfirm) => post<MealEstimateConfirmed>(`/api/meal-estimates/${id}/confirm`, body),
   discardMealEstimate: (id: number) => post<void>(`/api/meal-estimates/${id}/discard`),
   requestMealPhotoEstimate,
   latestReview: () => get<LatestReviewResponse>('/api/weekly/latest'),

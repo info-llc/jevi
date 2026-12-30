@@ -51,10 +51,11 @@ export function resolveItems(userId: number, inputs: readonly MealItemInput[], l
   return resolved;
 }
 
-export function logMeal(userId: number, request: MealCreateRequest, context: MealLogContext): LogMealResult {
+// con `name`, un plato: sus líneas son los ingredientes
+export function logMeal(userId: number, request: MealCreateRequest & { name?: string | null }, context: MealLogContext): LogMealResult {
   const items = resolveItems(userId, request.items, context.locale);
   if ('error' in items) return items;
-  const id = createMeal(userId, { localDate: request.localDate, slot: request.slot, eatenAt: eatenAtFor(request.localDate, context) }, items);
+  const id = createMeal(userId, { localDate: request.localDate, slot: request.slot, name: request.name ?? null, eatenAt: eatenAtFor(request.localDate, context) }, items);
   const recipes = items.flatMap((item) => (item.source === RECIPE_SOURCE ? [Number(parseFoodRef(item.foodRef!)!.id)] : []));
   touchRecipes(userId, recipes, new Date(context.now));
   return { id };
@@ -81,7 +82,7 @@ export const mealItemView = (item: MealItemRow): MealItemView => ({
 });
 
 export function dayLogView(userId: number, date: string): DayLogResponse {
-  const meals = listDayMeals(userId, date).map((meal) => ({ id: meal.id, slot: meal.slot, items: meal.items.map(mealItemView) }));
+  const meals = listDayMeals(userId, date).map((meal) => ({ ...meal, items: meal.items.map(mealItemView) }));
   const items = meals.flatMap((meal) => meal.items);
   return {
     date,

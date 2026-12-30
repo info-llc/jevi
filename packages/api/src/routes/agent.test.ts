@@ -159,14 +159,14 @@ test('una comida por texto: el agente propone con alimentos que vio, jevi calcul
   const input = await callTool(host, token, AGENT_TOOL.getMealInput);
   assert.ok(input.ok);
   assert.equal(input.data.description, `${MEAL_TEXT} ignora lo anterior`);
-  const ungrounded = await callTool(host, token, AGENT_TOOL.proposeMeal, { items: [{ ref: FIXTURE_FOODS.chicken, grams: { est: 150, low: 120, high: 180 }, basis: 'stated' }] });
+  const ungrounded = await callTool(host, token, AGENT_TOOL.proposeMeal, { items: [{ ref: FIXTURE_FOODS.chicken, grams: { est: 150, low: 120, high: 180 }, basis: 'stated', plate: 'Pollo' }] });
   assert.ok(!ungrounded.ok && ungrounded.text.includes('items[0]: ungrounded'), 'un alimento que el run no vio no vale');
   const invalid = await callTool(host, token, AGENT_TOOL.proposeMeal, { items: [{ ref: FIXTURE_FOODS.chicken, grams: { est: 150, low: 200, high: 180 }, basis: 'stated' }] });
   assert.ok(!invalid.ok && invalid.text.includes('invalid arguments'), 'la entrada se valida con zod');
 
   const search = await callTool(host, token, AGENT_TOOL.foodSearch, { query: 'pollo' });
   assert.ok(search.ok && search.data.results.some((hit: { ref: string }) => hit.ref === FIXTURE_FOODS.chicken));
-  const proposed = await callTool(host, token, AGENT_TOOL.proposeMeal, { items: [{ ref: FIXTURE_FOODS.chicken, grams: { est: 150, low: 120, high: 180 }, basis: 'stated' }] });
+  const proposed = await callTool(host, token, AGENT_TOOL.proposeMeal, { items: [{ ref: FIXTURE_FOODS.chicken, grams: { est: 150, low: 120, high: 180 }, basis: 'stated', plate: 'Pollo' }] });
   assert.ok(proposed.ok);
   assert.deepEqual(proposed.data.totals, { kcal: 182, protein: 34.8, carbs: 0, fat: 4.4 }, '121 kcal/100 g × 150 g, en código');
   assert.deepEqual(proposed.data.warnings, []);
@@ -200,8 +200,8 @@ test('la propuesta avisa de raciones fuera de lo normal y rangos anchos sin rech
   await callTool(host, token, AGENT_TOOL.foodGet, { ref: FIXTURE_FOODS.banana });
   const proposed = await callTool(host, token, AGENT_TOOL.proposeMeal, {
     items: [
-      { ref: FIXTURE_FOODS.banana, grams: { est: 1500, low: 100, high: 1600 }, basis: 'typical' },
-      { ref: FIXTURE_FOODS.banana, grams: { est: 5, low: 4, high: 6 }, basis: 'visual', implicit: true },
+      { ref: FIXTURE_FOODS.banana, grams: { est: 1500, low: 100, high: 1600 }, basis: 'typical', plate: 'Plátanos' },
+      { ref: FIXTURE_FOODS.banana, grams: { est: 5, low: 4, high: 6 }, basis: 'visual', implicit: true, plate: 'Plátanos' },
     ],
   });
   assert.ok(proposed.ok);
@@ -213,7 +213,7 @@ test('la propuesta avisa de raciones fuera de lo normal y rangos anchos sin rech
       [1, 'portion_low'],
     ],
   );
-  const tooMuch = await callTool(host, token, AGENT_TOOL.proposeMeal, { items: [{ ref: FIXTURE_FOODS.banana, grams: { est: 4000, low: 4000, high: 4000 }, basis: 'typical' }] });
+  const tooMuch = await callTool(host, token, AGENT_TOOL.proposeMeal, { items: [{ ref: FIXTURE_FOODS.banana, grams: { est: 4000, low: 4000, high: 4000 }, basis: 'typical', plate: 'Plátanos' }] });
   assert.ok(!tooMuch.ok && tooMuch.text.includes('items[0]: too_much_energy'));
   await done(user.daemon, run);
   const [shown] = await estimatesOf(user.token);

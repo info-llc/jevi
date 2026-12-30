@@ -1,6 +1,6 @@
 // recetas contra la api entera y un foods.sqlite de juguete: nutrientes por ración calculados de la foto de cada
-// ingrediente, peso cocinado, la receta como alimento (ficha, búsqueda y registro por raciones), una comida que se repite
-// (guardada de un día o de unas líneas), partir una ración en sus alimentos, reemplazo sin tocar lo registrado,
+// ingrediente, peso cocinado, la receta como alimento (ficha, búsqueda y registro por raciones), una comida que se repite,
+// partir una ración en sus alimentos, reemplazo sin tocar lo registrado,
 // ingredientes que no valen, tope por titular y aislamiento entre titulares
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
@@ -9,7 +9,7 @@ import app from '../app.js';
 import { createRecipe } from '../queries/recipes.js';
 import { testUser } from '../testing/hevy-env.js';
 import { FIXTURE_FOODS, nutritionTestEnv } from '../testing/nutrition-env.js';
-import { MAX_MEAL_ITEMS, SESSION_COOKIE } from '../constants.js';
+import { SESSION_COOKIE } from '../constants.js';
 
 const { cleanup } = nutritionTestEnv('jevi-recipes-routes-');
 after(cleanup);
@@ -139,29 +139,14 @@ const nutrients = (kcal: number) => ({ kcal, protein: 0, carbs: 0, fat: 0, fiber
 const dayOf = async (token: string, day = DAY) => (await (await get(token, `/api/days/${day}`)).json()) as DayLogResponse;
 const NEXT_DAY = '2026-12-19';
 
-async function logBreakfast(token: string) {
-  const food = (await (await send(token, 'POST', '/api/foods/mine', { name: 'Tostada con tomate', per100: nutrients(200), servingG: 80 })).json()) as UserFood;
-  await send(token, 'POST', '/api/meals', { localDate: DAY, slot: 'breakfast', items: [{ ref: FIXTURE_FOODS.banana, grams: 120, basis: 'portion' }, { ref: food.ref, grams: 80, basis: 'portion' }] });
-  await send(token, 'POST', '/api/meals', { localDate: DAY, slot: 'breakfast', items: [{ name: 'Café con leche', nutrients: nutrients(60) }] });
-  return food;
-}
 const BREAKFAST_KCAL = 1.2 * 90.5 + 160 + 60;
 
-test('lo registrado en un momento se guarda como receta de una ración, se repite en una línea y se parte en sus alimentos', async () => {
-  const { token } = testUser('recipes-day');
-  const food = await logBreakfast(token);
-  const res = await send(token, 'POST', '/api/recipes', { name: 'Desayuno de siempre', localDate: DAY, slot: 'breakfast' });
-  assert.equal(res.status, 201);
-  const recipe = (await res.json()) as Recipe;
+test('una comida que se repite, como receta de una ración: se registra en una línea y se parte en sus alimentos', async () => {
+  const { token } = testUser('recipes-repeat');
+  const food = (await (await send(token, 'POST', '/api/foods/mine', { name: 'Tostada con tomate', per100: nutrients(200), servingG: 80 })).json()) as UserFood;
+  const items = [{ ref: FIXTURE_FOODS.banana, grams: 120 }, { ref: food.ref, grams: 80 }, { name: 'Café con leche', grams: null, nutrients: nutrients(60) }];
+  const recipe = (await (await send(token, 'POST', '/api/recipes', { name: 'Desayuno de siempre', servings: 1, items })).json()) as Recipe;
   assert.deepEqual([recipe.servings, recipe.weighed, recipe.lastUsedAt], [1, false, null]);
-  assert.deepEqual(
-    recipe.items.map((item) => [item.source, item.ref, item.grams]),
-    [
-      ['ciqual', FIXTURE_FOODS.banana, 120],
-      ['user', food.ref, 80],
-      ['manual', null, null],
-    ],
-  );
   close(recipe.totals.kcal, BREAKFAST_KCAL);
   assert.equal(((await (await get(token, `/api/foods/item?ref=${recipe.ref}`)).json()) as FoodDetail).servingsOnly, true, 'un café sin peso: solo raciones');
 
@@ -177,7 +162,7 @@ test('lo registrado en un momento se guarda como receta de una ración, se repit
   // media ración, corregida en el día, y partida
   await send(token, 'PATCH', `/api/meal-items/${line!.id}`, { grams: line!.grams! / 2 });
   close((await dayOf(token, NEXT_DAY)).meals[0]!.items[0]!.servings, 0.5);
-  assert.equal((await send(testUser('recipes-day-other').token, 'POST', `/api/meal-items/${line!.id}/split`)).status, 404);
+  assert.equal((await send(testUser('recipes-repeat-other').token, 'POST', `/api/meal-items/${line!.id}/split`)).status, 404);
   assert.equal((await send(token, 'POST', `/api/meal-items/${line!.id}/split`)).status, 204);
   const split = await dayOf(token, NEXT_DAY);
   assert.deepEqual(
@@ -186,32 +171,18 @@ test('lo registrado en un momento se guarda como receta de una ración, se repit
   );
   close(split.totals.kcal, BREAKFAST_KCAL / 2);
   assert.equal((await send(token, 'POST', `/api/meal-items/${split.meals[0]!.items[0]!.id}/split`)).status, 404, 'solo una receta se parte');
+
+  await send(token, 'POST', '/api/meals', { localDate: DAY, slot: 'lunch', items: [{ ref: recipe.ref, grams: recipe.servingG, basis: 'portion' }] });
+  await send(token, 'DELETE', `/api/recipes/${recipe.id}`);
+  assert.equal((await send(token, 'POST', `/api/meal-items/${(await dayOf(token)).meals[0]!.items[0]!.id}/split`)).status, 404, 'sin su receta no se sabe en qué partirla');
 });
 
-test('una receta registrada ese día entra en la nueva como sus ingredientes, y si ya no existe, como una línea', async () => {
-  const { token } = testUser('recipes-day-nested');
-  const stew = (await (await send(token, 'POST', '/api/recipes', STEW)).json()) as Recipe;
-  await send(token, 'POST', '/api/meals', { localDate: DAY, slot: 'lunch', items: [{ ref: stew.ref, grams: stew.servingG, basis: 'portion' }] });
-  const save = async (name: string) => (await (await send(token, 'POST', '/api/recipes', { name, localDate: DAY, slot: 'lunch' })).json()) as Recipe;
-  assert.deepEqual((await save('Con receta')).items.map((item) => [item.ref, item.grams]), [[FIXTURE_FOODS.chicken, 150], [FIXTURE_FOODS.banana, 50]]);
-  const [line] = (await dayOf(token)).meals[0]!.items;
-  await send(token, 'DELETE', `/api/recipes/${stew.id}`);
-  assert.equal((await send(token, 'POST', `/api/meal-items/${line!.id}/split`)).status, 404, 'sin su receta no se sabe en qué partirla');
-  const orphan = await save('Sin receta');
-  assert.deepEqual(orphan.items.map((item) => [item.ref, item.source, item.name, item.grams]), [[null, 'manual', STEW.name, 200]]);
-  close(orphan.totals.kcal, STEW_KCAL / 2);
-});
-
-test('un momento vacío no se guarda, ni uno con más líneas de las que caben; el cuerpo se valida', async () => {
-  const { token } = testUser('recipes-day-invalid');
-  const save = (body: object) => send(token, 'POST', '/api/recipes', { name: 'X', localDate: DAY, slot: 'dinner', ...body });
-  assert.equal((await save({})).status, 404);
-  for (const body of [{ name: '' }, { localDate: '2026-02-30' }, { slot: 'brunch' }, { items: STEW.items }]) assert.equal((await save(body)).status, 400, JSON.stringify(body));
-  const lines = (count: number) => Array.from({ length: count }, (_, i) => ({ name: `Línea ${i}`, nutrients: nutrients(10) }));
-  for (const count of [MAX_MEAL_ITEMS, MEAL_LIBRARY_LIMITS.recipeItems - MAX_MEAL_ITEMS + 1]) await send(token, 'POST', '/api/meals', { localDate: DAY, slot: 'dinner', items: lines(count) });
-  const res = await save({});
+test('una receta dentro de otra no la pasa del tope de ingredientes', async () => {
+  const { token } = testUser('recipes-many');
+  const items = Array.from({ length: MEAL_LIBRARY_LIMITS.recipeItems }, () => ({ ref: FIXTURE_FOODS.banana, grams: 10 }));
+  const full = (await (await send(token, 'POST', '/api/recipes', { ...STEW, items })).json()) as Recipe;
+  const res = await send(token, 'POST', '/api/recipes', { ...STEW, items: [{ ref: full.ref, grams: 100 }, ...STEW.items] });
   assert.deepEqual([res.status, await res.json()], [422, { error: 'too_many_items' }]);
-  assert.deepEqual(((await (await get(token, '/api/recipes')).json()) as RecipesResponse).recipes, []);
 });
 
 test('una línea sin alimento detrás se conserva al editar la receta', async () => {

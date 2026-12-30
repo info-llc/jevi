@@ -1,5 +1,5 @@
 <script lang="ts">
-  // la propuesta del agente para revisar: gramos editables por línea (la energía se recalcula), quitar líneas, los
+  // la propuesta del agente para revisar: los platos con sus ingredientes, gramos editables por línea (la energía se recalcula), quitar líneas, los
   // alimentos nuevos con su nutrición y de dónde sale, avisos, la pregunta del agente y la etiqueta de ia. al guardar,
   // además, el nombre y las raciones. confirmar manda lo que queda; en solo lectura se ve sin tocarla
   import { untrack } from 'svelte';
@@ -9,6 +9,7 @@
     GRAMS_PER_100,
     MEAL_LIBRARY_LIMITS,
     newFoodIndex,
+    platesOf,
     type MealEstimateConfirm,
     type MealEstimateView,
     type MealProposal,
@@ -39,6 +40,7 @@
 
   const reviewed = $derived(foods.map(({ draft }, index) => draftFood(draft, proposal.foods[index]!.per100)));
   const newFood = (item: MealProposalItem): number | null => newFoodIndex(item.ref);
+  const plates = $derived(platesOf(proposal.items.map(({ plate }, index) => ({ plate, index }))));
   const itemName = (item: MealProposalItem): string => foods[newFood(item) ?? -1]?.draft.name || item.name;
 
   const lineKcal = (index: number): number => {
@@ -81,6 +83,34 @@
   }
 </script>
 
+{#snippet line(i: number)}
+  {@const item = proposal.items[i]!}
+  {@const at = newFood(item)}
+  <li>
+    <div class="row">
+      <label class="check">
+        <input type="checkbox" bind:checked={lines[i]!.keep} />
+        <span>
+          {itemName(item)}{#if item.brand}<span class="muted"> · {item.brand}</span>{/if}
+          {#if at !== null}<span class="badge neutral">{ORIGIN_LABELS[proposal.foods[at]!.origin]()}</span>{/if}
+          {#if item.implicit}<span class="badge neutral">{m.estimate_implicit()}</span>{/if}
+        </span>
+      </label>
+      <span class="num">{kcal(lineKcal(i))}</span>
+    </div>
+    <div class="row">
+      <input class="grams" type="text" inputmode="decimal" aria-label={m.food_amount()} bind:value={lines[i]!.grams} disabled={!lines[i]!.keep} />
+      <span class="muted small">{['g', BASIS_LABELS[item.basis](), ...(item.grams.low < item.grams.high ? [`${decimal(item.grams.low)}–${gramsLabel(item.grams.high)}`] : [])].join(SEPARATOR)}</span>
+    </div>
+    {#if at !== null}
+      <details>
+        <summary class="small">{m.estimate_food_details()}</summary>
+        <div class="fields"><FoodFields bind:draft={foods[at]!.draft} /></div>
+      </details>
+    {/if}
+  </li>
+{/snippet}
+
 <!-- lo valida ready: un campo obligatorio en unos datos plegados frenaría el envío sin decirlo -->
 <form novalidate onsubmit={confirm}>
   <fieldset disabled={readonly}>
@@ -106,31 +136,15 @@
       </ul>
     {:else}
       <ul class="items">
-        {#each proposal.items as item, i (i)}
-          {@const at = newFood(item)}
-          <li>
-            <div class="row">
-              <label class="check">
-                <input type="checkbox" bind:checked={lines[i]!.keep} />
-                <span>
-                  {itemName(item)}{#if item.brand}<span class="muted"> · {item.brand}</span>{/if}
-                  {#if at !== null}<span class="badge neutral">{ORIGIN_LABELS[proposal.foods[at]!.origin]()}</span>{/if}
-                  {#if item.implicit}<span class="badge neutral">{m.estimate_implicit()}</span>{/if}
-                </span>
-              </label>
-              <span class="num">{kcal(lineKcal(i))}</span>
-            </div>
-            <div class="row">
-              <input class="grams" type="text" inputmode="decimal" aria-label={m.food_amount()} bind:value={lines[i]!.grams} disabled={!lines[i]!.keep} />
-              <span class="muted small">{['g', BASIS_LABELS[item.basis](), ...(item.grams.low < item.grams.high ? [`${decimal(item.grams.low)}–${gramsLabel(item.grams.high)}`] : [])].join(SEPARATOR)}</span>
-            </div>
-            {#if at !== null}
-              <details>
-                <summary class="small">{m.estimate_food_details()}</summary>
-                <div class="fields"><FoodFields bind:draft={foods[at]!.draft} /></div>
-              </details>
-            {/if}
-          </li>
+        {#each plates as plate (plate.items[0]!.index)}
+          {#if plate.name}
+            <li>
+              <div class="row plate"><h3>{plate.name}</h3><span class="num">{kcal(plate.items.reduce((sum, { index }) => sum + (lines[index]!.keep ? lineKcal(index) : 0), 0))}</span></div>
+              <ul class="items ingredients">{#each plate.items as { index } (index)}{@render line(index)}{/each}</ul>
+            </li>
+          {:else}
+            {#each plate.items as { index } (index)}{@render line(index)}{/each}
+          {/if}
         {/each}
       </ul>
     {/if}
@@ -185,6 +199,14 @@
   .items li + li {
     padding-top: var(--sp-3);
     border-top: 1px solid var(--rule);
+  }
+  .plate h3 {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+  }
+  .ingredients {
+    padding-inline-start: var(--sp-4);
   }
   .row,
   .check {

@@ -1,11 +1,10 @@
-// recetas del titular (/api/recipes): listar, ver, crear (también de lo registrado un día en un momento), reemplazar y
-// borrar. se registran por /api/meals como un
-// alimento más (recipe:<id>), por raciones o gramos
+// recetas del titular (/api/recipes): listar, ver, crear, reemplazar y borrar. se registran por
+// /api/meals como un alimento más (recipe:<id>), por raciones o gramos
 import { Hono, type Context } from 'hono';
 import { DEFAULT_LOCALE, type Recipe, type RecipesResponse } from '@jevi/contracts';
 import { deleteRecipe, getRecipe, listRecipes } from '../queries/recipes.js';
-import { recipeView, saveDayRecipe, saveRecipe } from '../services/recipes.js';
-import { idSchema, recipeFromDaySchema, recipeSchema } from './nutrition-schemas.js';
+import { recipeView, saveRecipe } from '../services/recipes.js';
+import { idSchema, recipeSchema } from './nutrition-schemas.js';
 import { API_ERRORS, HTTP_STATUS } from '../constants.js';
 import { requireHealthConsent } from './guards.js';
 import type { AppEnv } from '../app-env.js';
@@ -21,12 +20,10 @@ const invalid = (c: Context<AppEnv>) => c.json({ error: API_ERRORS.invalid }, HT
 const notFound = (c: Context<AppEnv>) => c.json({ error: API_ERRORS.notFound }, HTTP_STATUS.notFound);
 
 async function save(c: Context<AppEnv>, id: number | null) {
-  const raw: unknown = await c.req.json().catch(() => null);
   const user = c.get('user');
-  const fromDay = id === null ? recipeFromDaySchema.safeParse(raw) : null;
-  const body = recipeSchema.safeParse(raw);
-  if (!fromDay?.success && !body.success) return invalid(c);
-  const result = fromDay?.success ? saveDayRecipe(user.id, fromDay.data) : saveRecipe(user.id, id, body.data!, user.locale ?? DEFAULT_LOCALE);
+  const body = recipeSchema.safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return invalid(c);
+  const result = saveRecipe(user.id, id, body.data, user.locale ?? DEFAULT_LOCALE);
   if (!result) return notFound(c);
   if ('error' in result) {
     const [error, status] = SAVE_ERRORS[result.error];

@@ -76,6 +76,13 @@ export const mealItemPatchSchema = z
   .strict()
   .refine((patch) => patch.grams !== undefined || patch.slot !== undefined);
 
+export const plateSchema = z
+  .object({
+    slot: z.enum(MEAL_SLOTS),
+    items: z.array(z.object({ id: z.number().int().positive(), grams: gramsSchema.optional() }).strict()).min(1).max(MAX_MEAL_ITEMS),
+  })
+  .strict();
+
 export const libraryName = z.string().trim().min(1).max(MEAL_LIBRARY_LIMITS.nameChars);
 export const libraryGrams = z.number().finite().min(MEAL_LIBRARY_LIMITS.minGrams).max(MEAL_LIBRARY_LIMITS.maxCookedWeightG);
 
@@ -97,7 +104,5 @@ export const recipeSchema = z
       .max(MEAL_LIBRARY_LIMITS.recipeItems),
   })
   .strict();
-
-export const recipeFromDaySchema = z.object({ name: libraryName, localDate: localDateSchema, slot: z.enum(MEAL_SLOTS) }).strict();
 
 export const mealTextSchema = z.object({ text: z.string().max(MEAL_TEXT_MAX_CHARS) }).strict();

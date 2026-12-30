@@ -6,13 +6,13 @@
 import { V0_ATTACHMENTS_DIR_TOKEN, v0AttachmentFileName } from '@platform/runner-protocol';
 import type { PromptComposer, SegmentPrompts } from '@platform/runner-host';
 import type { QuestionRow } from '@platform/runner-host';
-import { DEFAULT_LOCALE, WEEKLY_EVAL_LIMITS, type AgentRunKind, type Locale, type MealEstimateGoal } from '@jevi/contracts';
+import { DEFAULT_LOCALE, INGREDIENTS_GOAL, WEEKLY_EVAL_LIMITS, type AgentRunKind, type Locale, type MealEstimateGoal } from '@jevi/contracts';
 import { getMealEstimate } from '../../queries/meal-estimates.js';
 import { getUser } from '../../queries/users.js';
 import { AGENT_TOOL, PROGRAM, WEEKLY, WORKOUT, type AgentToolName } from '../../constants.js';
 import type { AgentExt, AgentRun } from './host.js';
 
-export const AGENT_PROMPT_VERSION: Readonly<Record<AgentRunKind, string>> = { ping: 'ping/1', meal: 'meal/3', weekly: 'weekly/9', workout: 'workout/8', program: 'program/1' };
+export const AGENT_PROMPT_VERSION: Readonly<Record<AgentRunKind, string>> = { ping: 'ping/1', meal: 'meal/4', weekly: 'weekly/9', workout: 'workout/8', program: 'program/1' };
 // el input con el que onResult re-encola un turno que acabó sin su artefacto: lo escribe jevi, no el titular
 export const AGENT_REQUEUE_INPUT = 'jevi:requeue';
 
@@ -43,12 +43,15 @@ const header = (facts: PromptFacts): string =>
 const MEAL_TASK: Readonly<Record<MealEstimateGoal, string>> = {
   log: 'estimate the meal the user just described and propose it to jevi, to log it on their day.',
   recipe: 'the user wants to save a recipe: a dish they cook, or a meal they repeat (such as their usual breakfast), to log it later by servings. Work out what the whole of it contains and how many servings it makes, and propose it to jevi. They are not saying they ate it today.',
+  ingredients: 'the user is writing a recipe in jevi and described ingredients to add to it. Propose those ingredients to jevi. They are not saying they ate them today.',
   food: 'the user wants to save one or more foods of their own (a packaged product, a homemade one) with their nutrition per 100 g. Propose them to jevi. They are not saying they ate them today.',
 };
 const MEAL_EXTRAS: Readonly<Record<MealEstimateGoal, (language: string) => string>> = {
-  log: () => '',
+  log: (language) =>
+    ` Give every item its plate: the name in ${language} of the dish it is part of, short and as the user would call it. All the components of a dish carry exactly the same plate; a different dish of the same meal has its own, and a food eaten on its own (a fruit, a yoghurt, a drink) carries its own name.`,
   recipe: (language) =>
     ` Items are everything in it with their raw grams for the whole batch, not for one serving. Give name (the one the user used, or a short one in ${language}), servings (as stated; 1 for a meal one person has in one go; otherwise a sensible number) and cooked_weight_g only if the user or the photo states the weight once cooked.`,
+  ingredients: () => ' Items are only what the user described, with their raw grams for the whole batch. If they described a preparation (such as a white sauce), give its ingredients.',
   food: () => '',
 };
 
@@ -64,7 +67,7 @@ const mealFindSteps = (facts: PromptFacts): string[] =>
     : [
         `2. Call ${AGENT_TOOL.getMealContext} for the time of day and the user's recent meals: reuse their usual foods and amounts when they match.`,
         `3. Split it into components and find each one with ${AGENT_TOOL.foodSearch} (try the user's language first, then English), ${AGENT_TOOL.foodGet} for its portions, or ${AGENT_TOOL.barcodeLookup} for a barcode in the photo or the description. Use only food refs that those tools returned in this run. Prefer a reasonable generic match from the database. Only for a component without one, or one whose label or values the user gave you, describe it in foods and use it as new:0, new:1… (its position there): ${mealFoodRule(facts)}`,
-        `4. Estimate the grams of each component as est with a plausible low and high, and give the basis: stated (the user said the amount), portion (a standard portion), visual (judged from the photo) or typical (a usual serving). Add components that are almost certainly in it but weren't mentioned, such as cooking oil, and mark them implicit.`,
+        `4. Estimate the grams of each component as est with a plausible low and high, and give the basis: stated (the user said the amount), portion (a standard portion), visual (judged from the photo) or typical (a usual serving). ${facts.goal === INGREDIENTS_GOAL ? 'Add nothing the user did not mention.' : "Add components that are almost certainly in it but weren't mentioned, such as cooking oil, and mark them implicit."}`,
       ];
 
 const mealSteps = (facts: PromptFacts): string => {

@@ -17,20 +17,17 @@ import {
   type FoodRef,
   type Locale,
   type Recipe,
-  type RecipeFromDay,
   type RecipeInput,
   type RecipeItemInput,
   type RecipeItemView,
 } from '@jevi/contracts';
-import { listDayMeals } from '../queries/meals.js';
 import { countRecipes, createRecipe, getRecipe, updateRecipe, type NewRecipe, type NewRecipeItem, type RecipeWithItems } from '../queries/recipes.js';
 import { getFood } from './foods.js';
 import { per100Schema } from '../nutrient-schemas.js';
-import type { MealItemRow, RecipeItemRow } from '../db/schema.js';
+import type { RecipeItemRow } from '../db/schema.js';
 
 export type RecipeError = 'unknown_food' | 'library_full' | 'too_much_energy' | 'too_many_items';
 const RECIPE_SOURCE = 'recipe';
-const ONE_SERVING = 1;
 
 export function recipeView({ recipe, items }: RecipeWithItems): Recipe {
   const views = items.map(
@@ -50,7 +47,7 @@ export function recipeView({ recipe, items }: RecipeWithItems): Recipe {
   };
 }
 
-const itemOf = (item: RecipeItemRow | MealItemRow, factor = 1): NewRecipeItem => ({
+const itemOf = (item: RecipeItemRow, factor: number): NewRecipeItem => ({
   foodRef: item.foodRef as FoodRef | null,
   source: item.source,
   name: item.name,
@@ -69,6 +66,12 @@ const servingsOf = ({ recipe, items }: RecipeWithItems, servings: number): NewRe
 export function recipeServings(userId: number, ref: string | null, servings: number): NewRecipeItem[] | null {
   const row = recipeRow(userId, ref);
   return row && servingsOf(row, servings);
+}
+
+/** los ingredientes tal como entrarían en una receta; null si alguno no existe */
+export function resolveIngredients(userId: number, inputs: readonly RecipeItemInput[], locale: Locale): NewRecipeItem[] | null {
+  const items = inputs.map((input) => resolveItem(userId, input, locale));
+  return items.some((item) => item === null) ? null : items.flatMap((item) => item ?? []);
 }
 
 function resolveItem(userId: number, input: RecipeItemInput, locale: Locale): NewRecipeItem[] | null {
@@ -91,22 +94,7 @@ function store(userId: number, id: number | null, recipe: NewRecipe, items: read
 /** crea (id null) o reemplaza una receta; null si `id` no es suya */
 export function saveRecipe(userId: number, id: number | null, input: RecipeInput, locale: Locale): Recipe | { error: RecipeError } | null {
   if (id === null && countRecipes(userId) >= MEAL_LIBRARY_LIMITS.recipes) return { error: 'library_full' };
-  const items = input.items.map((item) => resolveItem(userId, item, locale));
-  if (items.some((item) => item === null)) return { error: 'unknown_food' };
-  return store(userId, id, { name: input.name, servings: input.servings, cookedWeightG: input.cookedWeightG ?? null }, items.flatMap((item) => item ?? []));
-}
-
-/** lo registrado ese día en ese momento, con su foto, como receta de una ración; null si no hay nada */
-export function saveDayRecipe(userId: number, { name, localDate, slot }: RecipeFromDay): Recipe | { error: RecipeError } | null {
-  const logged = listDayMeals(userId, localDate)
-    .filter((meal) => meal.slot === slot)
-    .flatMap((meal) => meal.items);
-  if (!logged.length) return null;
-  if (countRecipes(userId) >= MEAL_LIBRARY_LIMITS.recipes) return { error: 'library_full' };
-  // una receta que ya no existe se queda como una línea con lo que sumaba
-  const items = logged.flatMap((item): NewRecipeItem[] => {
-    if (item.source !== RECIPE_SOURCE) return [itemOf(item)];
-    return (item.servings !== null && recipeServings(userId, item.foodRef, item.servings)) || [{ ...itemOf(item), foodRef: null, source: MANUAL_SOURCE }];
-  });
-  return store(userId, null, { name, servings: ONE_SERVING, cookedWeightG: null }, items);
+  const items = resolveIngredients(userId, input.items, locale);
+  if (!items) return { error: 'unknown_food' };
+  return store(userId, id, { name: input.name, servings: input.servings, cookedWeightG: input.cookedWeightG ?? null }, items);
 }

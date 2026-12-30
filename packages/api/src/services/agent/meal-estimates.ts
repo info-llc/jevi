@@ -1,4 +1,5 @@
-// estimar una comida con el agente del titular, para registrarla o para guardarla (goal: receta o alimentos): la
+// estimar una comida con el agente del titular, para registrarla (cada plato, una comida con su nombre y sus
+// ingredientes), para guardarla (goal: receta o alimentos) o para añadirla a la receta que edita: la
 // estimación y su run de clase meal nacen juntos (sin runner
 // confirmado o sin consentimiento de ia, ninguno). con foto, la foto se prepara (@platform/media) y se
 // guarda antes que el run, que exige adjuntos (tras la espera se mira otra vez que todo siga en pie). la propuesta
@@ -11,12 +12,15 @@ import { RUN_ACTIVE_STATUSES, RUN_STATUS } from '@platform/runner-host';
 import {
   AGENT_ERRORS,
   AI_PROCESSING_CONSENT,
+  BATCH_GOALS,
   ESTIMATED_ORIGIN,
   foodRef,
+  INGREDIENTS_GOAL,
   MEAL_ESTIMATE_OPEN,
   MEAL_INPUT_MAX_CHARS,
   MEAL_LIBRARY_LIMITS,
   newFoodIndex,
+  platesOf,
   type AgentError,
   type FoodRef,
   type MealEstimateConfirm,
@@ -26,6 +30,7 @@ import {
   type MealInputKind,
   type MealProposal,
   type MealSlot,
+  type RecipeItemView,
 } from '@jevi/contracts';
 import { recordAudit } from '../../queries/audit.js';
 import { consentInForce } from '../../queries/consents.js';
@@ -40,7 +45,7 @@ import {
 } from '../../queries/meal-estimates.js';
 import { countUserFoods, createUserFood, DuplicateEanError } from '../../queries/user-foods.js';
 import { logMeal, type MealLogContext, type MealLogError } from '../meals.js';
-import { saveRecipe, type RecipeError } from '../recipes.js';
+import { resolveIngredients, saveRecipe, type RecipeError } from '../recipes.js';
 import type { MealEstimateRow } from '../../db/schema.js';
 import { AGENT_KIND } from '../../constants.js';
 import { agentHost, type AgentHost, type AgentRun } from './host.js';
@@ -145,7 +150,8 @@ export async function requestMealEstimate(userId: number, request: MealEstimateI
   }
 }
 
-export const listDayEstimates = (userId: number, localDate: string): MealEstimateView[] => listMealEstimates(userId, localDate, VISIBLE).map(mealEstimateView);
+/** las de un día o, sin él, las que añaden ingredientes a una receta */
+export const listEstimates = (userId: number, localDate: string | null): MealEstimateView[] => listMealEstimates(userId, localDate, VISIBLE).map(mealEstimateView);
 
 export type ConfirmError = 'not_found' | 'closed' | 'invalid' | 'duplicate_ean' | MealLogError | RecipeError;
 
@@ -172,14 +178,15 @@ function foodsToCreate(goal: MealEstimateGoal, proposal: MealProposal, { items, 
   if (!unique(lines) || !unique(reviewed) || lines.some((index) => !proposal.items[index]) || reviewed.some((index) => !proposal.foods[index])) return null;
   if (goal === 'food') return lines.length || !reviewed.length ? null : reviewed;
   if (!lines.length) return null;
-  if (goal === 'recipe' && (!name || !servings || items.some((item) => item.grams < MEAL_LIBRARY_LIMITS.minGrams))) return null;
+  if (goal === 'recipe' && (!name || !servings)) return null;
+  if (BATCH_GOALS.includes(goal) && items.some((item) => item.grams < MEAL_LIBRARY_LIMITS.minGrams)) return null;
   const needed = [...new Set(lines.map((index) => newFoodIndex(proposal.items[index]!.ref)))].filter((index) => index !== null);
   return needed.every((index) => reviewed.includes(index)) ? needed : null;
 }
 
 /** registra o guarda lo que el titular se queda, con sus gramos y sus alimentos nuevos ya revisados, todo o nada;
- *  devuelve el día en que se pidió */
-export function confirmMealEstimateItems(userId: number, id: number, body: MealEstimateConfirm, context: MealLogContext): { localDate: string } | { error: ConfirmError } {
+ *  devuelve el día en que se pidió y, para la receta que edita, los ingredientes */
+export function confirmMealEstimateItems(userId: number, id: number, body: MealEstimateConfirm, context: MealLogContext): { localDate: string; ingredients: RecipeItemView[] } | { error: ConfirmError } {
   const estimate = getMealEstimate(userId, id);
   if (!estimate) return { error: 'not_found' };
   const { proposal, goal, localDate, slot } = estimate;
@@ -188,6 +195,7 @@ export function confirmMealEstimateItems(userId: number, id: number, body: MealE
   if (!needed) return { error: 'invalid' };
   if (needed.length && countUserFoods(userId) + needed.length > MEAL_LIBRARY_LIMITS.userFoods) return { error: 'library_full' };
 
+  let ingredients: RecipeItemView[] = [];
   const write = (): number | null => {
     const created = new Map(
       needed.map((index) => {
@@ -196,16 +204,22 @@ export function confirmMealEstimateItems(userId: number, id: number, body: MealE
       }),
     );
     const items = body.items.map(({ index, grams }) => {
-      const { ref, basis } = proposal.items[index]!;
+      const { ref, basis, plate = null } = proposal.items[index]!;
       const food = newFoodIndex(ref);
-      return { ref: food === null ? (ref as FoodRef) : created.get(food)!, grams, basis: basis === 'portion' ? ('portion' as const) : ('grams' as const) };
+      return { ref: food === null ? (ref as FoodRef) : created.get(food)!, grams, basis: basis === 'portion' ? ('portion' as const) : ('grams' as const), plate };
     });
-    if (goal === 'log') return accept(logMeal(userId, { localDate, slot, items }, context)).id;
+    // la estimación apunta a la primera comida
+    if (goal === 'log') return platesOf(items).map((plate) => accept(logMeal(userId, { localDate, slot, name: plate.name, items: plate.items.map(({ plate: _, ...item }) => item) }, context)).id)[0]!;
+    if (goal === INGREDIENTS_GOAL) {
+      const resolved = resolveIngredients(userId, items.map(({ ref, grams }) => ({ ref, grams })), context.locale);
+      if (!resolved) throw new ConfirmRejected('unknown_food');
+      ingredients = resolved.map(({ foodRef: ref, ...item }) => ({ ref, ...item }));
+    }
     if (goal === 'recipe') accept(saveRecipe(userId, null, { name: body.name!, servings: body.servings!, cookedWeightG: body.cookedWeightG, items: items.map(({ ref, grams }) => ({ ref, grams })) }, context.locale));
     return null;
   };
   try {
-    return confirmMealEstimate(userId, id, write) ? { localDate } : { error: 'closed' };
+    return confirmMealEstimate(userId, id, write) ? { localDate, ingredients } : { error: 'closed' };
   } catch (err) {
     if (err instanceof ConfirmRejected) return { error: err.reason };
     if (err instanceof DuplicateEanError) return { error: 'duplicate_ean' };
