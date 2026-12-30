@@ -1,6 +1,6 @@
 {
   "schema": "week_bundle/1",
-  "metricsVersion": "metrics/4",
+  "metricsVersion": "metrics/5",
   "asOf": "2026-11-29",
   "weekStart": "2026-11-23",
   "weekEnd": "2026-11-29",
@@ -103,5 +103,5 @@
     ]
   },
   "hevy_derived": false,
-  "hash": "e0bcab8dce15a8411920f5a2589fdac24f557f0edf481c89b2b6ca0347d00cfe"
+  "hash": "41dbcc3dea3a9c08f001c50c0ac5edb4c556e297d6c8c73b7ee8aea6087617a0"
 }
