@@ -1,6 +1,6 @@
 // la revisión semanal contra el host falso: de punta a punta (pedirla, el run con su prompt, el bundle enviado con su
 // hash, el lint rechazando ids y números inventados, la propuesta de objetivos validada y confirmada por el mismo camino
-// que a mano, informar), idempotente por semana y con cupo, el re-encolado, el fallo a la vista (también pasado su
+// que a mano, informar), idempotente por semana y sin tope, el re-encolado, el fallo a la vista (también pasado su
 // tope; sin latido, lost, sigue vivo), el lunes (que bajo HEVY_AI_APPROVAL on_demand no se programa: solo el botón) y las purgas de ia y de la
 // desconexión de hevy
 import assert from 'node:assert/strict';
@@ -24,7 +24,6 @@ import {
   saveWeeklyEvaluationResult,
   upsertWeeklyProposal,
 } from '../queries/weekly.js';
-import { recordAudit } from '../queries/audit.js';
 import { scheduleWeeklyEvaluations } from '../services/agent/weekly.js';
 import { MISSING_ONCE_RULE, ONE_VOICE_RULE, WEEKLY_WELLBEING_RULE } from '../services/agent/prompts.js';
 import type { AgentExt } from '../services/agent/host.js';
@@ -42,6 +41,7 @@ const host: AgentTestHost = env.host;
 
 const WEEKS = 8;
 const DAY_MS = 86_400_000;
+const MANY = 6;
 const REPORTED_MODEL = 'claude-opus-4-5';
 const PROFILE = { sex: 'male', birthYear: 1988, heightCm: 180 } as const;
 const today = () => localDate(Date.now(), DEFAULT_TIMEZONE);
@@ -58,13 +58,6 @@ const statusOf = async (token: string, week = LAST_WEEK) => (await (await get(to
 const requestWeek = (token: string, weekStart = LAST_WEEK) => send(token, 'POST', '/api/weekly', { weekStart });
 const audits = (userId: number, action: AuditAction) => getDb().select().from(auditLog).where(and(eq(auditLog.userId, userId), eq(auditLog.action, action))).all();
 const done = (daemon: FakeDaemon<AgentExt>, run: { id: string; segment: number }) => daemon.result(run.id, { segment: run.segment, status: V0_RESULT_STATUS.done, result: 'ok', model: REPORTED_MODEL });
-// el cupo diario ya pasó: los audits de la revisión, a hace dos días
-const ageQuota = (userId: number) =>
-  getDb()
-    .update(auditLog)
-    .set({ at: new Date(Date.now() - 2 * DAY_MS) })
-    .where(and(eq(auditLog.userId, userId), eq(auditLog.action, 'ai.weekly')))
-    .run();
 
 // titular con historial (sin hevy conectado: la puerta cerrada), perfil, ia y una máquina confirmada
 async function weeklyUser(sub: string, { daemon = true } = {}) {
@@ -92,7 +85,7 @@ test('de punta a punta: el run lee el bundle, el lint rechaza lo inventado, prop
   const view = (await requested.json()) as WeeklyEvaluationView;
   assert.deepEqual([view.weekStart, view.trigger, view.status, view.evaluation, view.ai], [LAST_WEEK, 'button', 'evaluating', null, null]);
   assert.equal(((await (await requestWeek(user.token)).json()) as WeeklyEvaluationView).id, view.id, 'la misma semana devuelve la misma');
-  assert.equal(audits(user.userId, 'ai.weekly').length, 1, 'y no gasta cupo');
+  assert.equal(audits(user.userId, 'ai.weekly').length, 1, 'y no pide otra');
 
   const { run, token, principal } = await claim(host, user.daemon!);
   assert.ok(run.prompt.includes('weekly/9') && run.prompt.includes(AGENT_TOOL.submitEvaluation));
@@ -164,16 +157,14 @@ test('de punta a punta: el run lee el bundle, el lint rechaza lo inventado, prop
   assert.equal((await send(testUser('weekly-e2e-other').token, 'POST', `/api/weekly/proposals/${shown.proposals[0]!.id}/dismiss`, seen)).status, 404, 'solo el titular');
 });
 
-test('pedirla: semana cerrada y en lunes, cupo diario, sin runner a la vista', async () => {
+test('pedirla: semana cerrada y en lunes, sin tope diario, sin runner a la vista', async () => {
   const user = await weeklyUser('weekly-request');
   assert.deepEqual(await (await requestWeek(user.token, THIS_WEEK)).json(), { error: 'week_open' });
   assert.equal((await requestWeek(user.token, addDays(LAST_WEEK, 1))).status, 400, 'el lunes de la semana');
   assert.equal((await get(user.token, '/api/weekly?week=ayer')).status, 400);
   assert.equal((await get(user.token, '/api/weekly')).status, 200, 'por defecto, la última cerrada');
   assert.equal((await requestWeek(user.token)).status, 202);
-  Array.from({ length: WEEKLY.dailyQuota - 1 }, () => recordAudit(user.userId, 'ai.weekly'));
-  const quota = await requestWeek(user.token, addDays(LAST_WEEK, -7));
-  assert.deepEqual([quota.status, await quota.json()], [429, { error: 'quota' }]);
+  for (let i = 1; i <= MANY; i++) assert.equal((await requestWeek(user.token, addDays(LAST_WEEK, -7 * i))).status, 202, 'las que haga falta');
 
   const idle = await weeklyUser('weekly-no-runner', { daemon: false });
   assert.equal((await statusOf(idle.token)).blocked, 'no_runner');
@@ -193,7 +184,6 @@ test('sin evaluación se re-encola una vez y luego falla a la vista; el botón l
   assert.deepEqual([run.status, run.error], [RUN_STATUS.failed, AGENT_RUN_ERRORS.noEvaluation]);
   assert.equal((await statusOf(user.token)).evaluation?.status, 'failed');
 
-  ageQuota(user.userId);
   const reopened = (await (await requestWeek(user.token)).json()) as WeeklyEvaluationView;
   assert.deepEqual([reopened.id, reopened.status], [view.id, 'evaluating']);
   const row = getWeeklyEvaluation(user.userId, view.id)!;
@@ -219,7 +209,7 @@ test('una hecha se repite si se pide: desde cero y con los entrenos que le falta
   assert.equal(((await (await requestWeek(user.token)).json()) as WeeklyEvaluationView).status, 'done', 'pedirla sin más devuelve la que hay');
   const again = await redo();
   assert.deepEqual([again.id, again.status, again.evaluation], [view.id, 'evaluating', null]);
-  assert.equal(audits(user.userId, 'ai.weekly').length, 2, 'gasta cupo');
+  assert.equal(audits(user.userId, 'ai.weekly').length, 2, 'pide otra');
 
   const second = await claim(host, user.daemon!);
   await callTool(host, second.token, AGENT_TOOL.getMetricsBundle);
@@ -409,7 +399,6 @@ test('desconectar hevy borra las revisiones y propuestas que vieron hevy y vací
     .values({ userId: user.userId, evaluationId: seen.id, kind: 'routine_change', subject: 'r:e', payload: { routineId: 'r', routineTitle: null, exerciseId: 'e', exerciseTitle: null, weightKg: 60, repMin: null, repMax: null, restSeconds: null, reason: 'r', baseUpdatedAt: null }, hevyDerived: true, createdAt: new Date(), updatedAt: new Date() })
     .run();
   saveUserTargets(user.userId, { kcal: 2400, proteinG: 150, fatG: 70, carbsG: 292.5, source: 'ai', setAt: Date.now() }, true);
-  ageQuota(user.userId);
   const clean = (await (await requestWeek(user.token, addDays(LAST_WEEK, -7))).json()) as WeeklyEvaluationView;
   assert.ok(totalOf(hevyDerivedCounts(user.userId)) >= 3);
 

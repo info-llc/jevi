@@ -13,7 +13,6 @@ import {
   CONSENT_ERROR,
   type DayLogResponse,
   type RecipesResponse,
-  type SavedMealsResponse,
   type UserFoodsResponse,
   type WeightsResponse,
 } from '@jevi/contracts';
@@ -34,8 +33,6 @@ import {
   recipe,
   recipeItem,
   rhRun,
-  savedMeal,
-  savedMealItem,
   userFood,
   userGoal,
   users,
@@ -61,7 +58,6 @@ import foods from './foods.js';
 import mealEstimates from './meal-estimates.js';
 import meals from './meals.js';
 import recipes from './recipes.js';
-import savedMeals from './saved-meals.js';
 import weekly from './weekly.js';
 import weights from './weights.js';
 import cycles from './cycles.js';
@@ -83,7 +79,6 @@ const HEALTH_ROUTERS: readonly [string, Hono<AppEnv>][] = [
   ['/api/weights', weights],
   ['/api/meal-estimates', mealEstimates],
   ['/api/recipes', recipes],
-  ['/api/saved-meals', savedMeals],
   ['/api/weekly', weekly],
   ['/api/workouts', workouts],
   ['/api/program', program],
@@ -108,8 +103,6 @@ const OWNED_TABLES = {
   agentRuns: rhRun,
   agentFoodRefs: agentFoodRef,
   agentReplies: agentReply,
-  savedMealItems: savedMealItem,
-  savedMeals: savedMeal,
   recipeItems: recipeItem,
   recipes: recipe,
   goals: userGoal,
@@ -166,10 +159,8 @@ test('retirarlo purga en la misma petición solo lo del titular, hevy incluido, 
     agentRuns: 1,
     agentFoodRefs: 1,
     agentReplies: 1,
-    savedMealItems: 1,
-    savedMeals: 1,
-    recipeItems: 1,
-    recipes: 1,
+    recipeItems: 2,
+    recipes: 2,
     goals: 1,
     weeklyEvaluations: 1,
     weeklyProposals: 1,
@@ -206,10 +197,8 @@ test('retirarlo purga en la misma petición solo lo del titular, hevy incluido, 
         goals: 1,
         mealItems: 1,
         meals: 1,
-        savedMealItems: 1,
-        savedMeals: 1,
-        recipeItems: 1,
-        recipes: 1,
+        recipeItems: 2,
+        recipes: 2,
         dayLogs: 1,
         userFoods: 1,
         offSeen: 1,
@@ -245,7 +234,6 @@ test('volver a consentir empieza con el registro vacío y funciona', async () =>
   assert.deepEqual(((await (await get(token, `/api/weights?from=${DAY}&to=${DAY}`)).json()) as WeightsResponse).entries, []);
   assert.deepEqual(((await (await get(token, '/api/foods/mine')).json()) as UserFoodsResponse).foods, []);
   assert.deepEqual(((await (await get(token, '/api/recipes')).json()) as RecipesResponse).recipes, []);
-  assert.deepEqual(((await (await get(token, '/api/saved-meals')).json()) as SavedMealsResponse).meals, []);
   assert.equal((await get(token, `/api/foods/item?ref=off:${EAN}`)).status, 404, 'el escaneo de antes ya no abre la caché');
 
   const logged = await send(token, 'POST', '/api/meals', { localDate: DAY, slot: 'dinner', items: [{ ref: FIXTURE_FOODS.banana, grams: 120, basis: 'grams' }] });

@@ -6,7 +6,7 @@ jevi reads your Hevy workouts and combines them with the food and body weight yo
 
 - **Energy expenditure** estimated each week from intake and weight trend, with its uncertainty band, and daily calorie and macro targets for your goal.
 - **Training dashboard**: weekly volume per muscle, double-progression status, personal records and estimated 1RM trends.
-- **Food logging** with food search, barcodes, recipes and saved meals.
+- **Food logging** with food search, barcodes, and recipes, including the meals you repeat.
 - **AI features**, all optional: meal estimates from a description or a photo, weekly reviews and workout evaluations. They run on **your own computer** through [duckhunt-runner](https://www.npmjs.com/package/duckhunt-runner). jevi never calls an AI provider itself.
 
 It runs at [jevi.mier.info](https://jevi.mier.info) as an installable web app, in English and Spanish.

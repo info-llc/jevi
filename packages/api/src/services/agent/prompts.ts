@@ -12,7 +12,7 @@ import { getUser } from '../../queries/users.js';
 import { AGENT_TOOL, PROGRAM, WEEKLY, WORKOUT, type AgentToolName } from '../../constants.js';
 import type { AgentExt, AgentRun } from './host.js';
 
-export const AGENT_PROMPT_VERSION: Readonly<Record<AgentRunKind, string>> = { ping: 'ping/1', meal: 'meal/2', weekly: 'weekly/9', workout: 'workout/8', program: 'program/1' };
+export const AGENT_PROMPT_VERSION: Readonly<Record<AgentRunKind, string>> = { ping: 'ping/1', meal: 'meal/3', weekly: 'weekly/9', workout: 'workout/8', program: 'program/1' };
 // el input con el que onResult re-encola un turno que acabó sin su artefacto: lo escribe jevi, no el titular
 export const AGENT_REQUEUE_INPUT = 'jevi:requeue';
 
@@ -42,15 +42,13 @@ const header = (facts: PromptFacts): string =>
 // qué se hace con lo descrito, y lo que su propuesta lleva además de las líneas
 const MEAL_TASK: Readonly<Record<MealEstimateGoal, string>> = {
   log: 'estimate the meal the user just described and propose it to jevi, to log it on their day.',
-  meal: 'the user wants to save a meal they repeat, to log it later in one tap. Work out what one serving of it contains and propose it to jevi. They are not saying they ate it today.',
-  recipe: 'the user wants to save a recipe. Work out its ingredients for the whole batch and how many servings it makes, and propose it to jevi. They are not saying they ate it today.',
+  recipe: 'the user wants to save a recipe: a dish they cook, or a meal they repeat (such as their usual breakfast), to log it later by servings. Work out what the whole of it contains and how many servings it makes, and propose it to jevi. They are not saying they ate it today.',
   food: 'the user wants to save one or more foods of their own (a packaged product, a homemade one) with their nutrition per 100 g. Propose them to jevi. They are not saying they ate them today.',
 };
 const MEAL_EXTRAS: Readonly<Record<MealEstimateGoal, (language: string) => string>> = {
   log: () => '',
-  meal: (language) => ` Give name: the one the user used, or a short one in ${language}.`,
   recipe: (language) =>
-    ` Items are the ingredients with their raw grams for the whole batch, not for one serving. Give name (the one the user used, or a short one in ${language}), servings (as stated, or a sensible number) and cooked_weight_g only if the user or the photo states the weight once cooked.`,
+    ` Items are everything in it with their raw grams for the whole batch, not for one serving. Give name (the one the user used, or a short one in ${language}), servings (as stated; 1 for a meal one person has in one go; otherwise a sensible number) and cooked_weight_g only if the user or the photo states the weight once cooked.`,
   food: () => '',
 };
 

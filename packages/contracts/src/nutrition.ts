@@ -141,15 +141,20 @@ export interface FoodDetail extends FoodHit {
   servingG: number | null;
   atwater: AtwaterCheck;
   ean: string | null;
+  // una receta con alguna línea sin peso: sus gramos no dicen nada, solo las raciones
+  servingsOnly?: boolean;
 }
 
 // la última vez que el titular registró un alimento: cuánto y cómo (para repetirlo con un toque)
 export interface LoggedAmount {
   grams: number;
   basis: MealItemBasis;
+  // de una receta: cuántas raciones son
+  servings: number | null;
 }
 
 export interface FoodSearchHit extends FoodHit {
+  // de una receta sin registrar aún, una ración
   last: LoggedAmount | null;
 }
 
@@ -217,6 +222,8 @@ export interface MealItemView {
   brand: string | null;
   grams: number | null;
   basis: MealItemBasis;
+  // de una receta: cuántas raciones se registraron
+  servings: number | null;
   nutrients: Nutrients;
 }
 

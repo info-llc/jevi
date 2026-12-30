@@ -9,7 +9,7 @@
   import { canEstimate } from '$lib/agent';
   import { api } from '$lib/api';
   import { addFoodHref, FOOD_PATH } from '$lib/paths';
-  import { decimal, grams as gramsLabel, kcal, today } from '$lib/nutrition';
+  import { decimal, grams as gramsLabel, perServing, today } from '$lib/nutrition';
   import RecipeEditor from '$lib/components/food/RecipeEditor.svelte';
   import HealthConsent from '$lib/components/HealthConsent.svelte';
   import type { PageProps } from './$types';
@@ -67,10 +67,10 @@
     <section class="card">
       <h2>{recipe.name}</h2>
       <p>
-        <strong>{m.recipe_per_serving({ grams: gramsLabel(recipe.servingG) })}: {kcal(recipe.perServing.kcal)}</strong>
+        <strong>{perServing(recipe)}</strong>
         <span class="muted">· {m.recipe_servings_value({ servings: decimal(recipe.servings) })}</span>
       </p>
-      <p class="muted small">{recipe.items.map((item) => `${item.name} (${gramsLabel(item.grams)})`).join(', ')}</p>
+      <p class="muted small">{recipe.items.map((item) => (item.grams === null ? item.name : `${item.name} (${gramsLabel(item.grams)})`)).join(', ')}</p>
       {#if !data.readonly && !editing}
         <div class="actions">
           <button type="button" class="link" onclick={() => (editing = recipe)}>{m.recipe_edit()}</button>

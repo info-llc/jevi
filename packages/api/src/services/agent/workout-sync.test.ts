@@ -1,18 +1,16 @@
 // la petición fija de la evaluación de entrenos contra el hevy falso y el host de runners falso: la lanza la sync que
 // trae un entreno nuevo (el sondeo o el webhook), solo a quien la pidió y para un entreno empezado después de pedirla y
-// reciente; una al día (el segundo entreno del día no sale); nunca bajo on_demand; bajo none, solo el responsable; y
-// sin runner, nada (sin gastar cupo); un fallo al pedirla nunca tumba la sync
+// reciente; una por entreno, también con varios en un día; nunca bajo on_demand; bajo none, solo el responsable; y
+// sin runner, nada; un fallo al pedirla nunca tumba la sync
 import assert from 'node:assert/strict';
 import { after, afterEach, test } from 'node:test';
 import { and, eq, sql } from 'drizzle-orm';
 import { getDb } from '../../db/connection.js';
-import { recordAudit } from '../../queries/audit.js';
 import { auditLog, workoutEvaluation } from '../../db/schema.js';
 import { setAgentOptIn } from '../../queries/weekly.js';
 import { hevyTestEnv, testUser } from '../../testing/hevy-env.js';
 import { makeWorkout } from '../../testing/fake-hevy.js';
 import { confirmedDaemon, grantAiConsent, installFakeAgentHost } from '../../testing/agent-env.js';
-import { WORKOUT } from '../../constants.js';
 import { linkHevyAccount } from '../hevy/connect.js';
 import { hevySyncIdle, syncHevy, syncHevyWorkout } from '../hevy/sync.js';
 import { scheduleWorkoutEvaluation } from './workout.js';
@@ -33,7 +31,7 @@ process.env.HEVY_AI_APPROVAL = 'standing';
 
 const HOUR_MS = 3_600_000;
 const evaluations = (userId: number) => getDb().select().from(workoutEvaluation).where(eq(workoutEvaluation.userId, userId)).all();
-const quotaSpent = (userId: number) => getDb().select().from(auditLog).where(and(eq(auditLog.userId, userId), eq(auditLog.action, 'ai.workout'))).all().length;
+const requested = (userId: number) => getDb().select().from(auditLog).where(and(eq(auditLog.userId, userId), eq(auditLog.action, 'ai.workout'))).all().length;
 
 // titular con ia, un runner confirmado y hevy enlazado con un entreno de ayer (el backfill lo trae antes de pedirla)
 async function syncedUser(sub: string, { runner = true, optIn = true } = {}) {
@@ -49,7 +47,7 @@ async function syncedUser(sub: string, { runner = true, optIn = true } = {}) {
   return { userId, hevyUser };
 }
 
-test('la sync que trae un entreno nuevo la pide una vez; el backfill de antes de pedirla no; otro entreno del día, hasta su cupo', async () => {
+test('la sync que trae un entreno nuevo la pide una vez; el backfill de antes de pedirla no; otro entreno del día, también', async () => {
   const { userId, hevyUser } = await syncedUser('wsync-poll');
   assert.equal(evaluations(userId).length, 0, 'el entreno del backfill empezó antes de pedirla');
   await syncHevy(userId);
@@ -61,15 +59,14 @@ test('la sync que trae un entreno nuevo la pide una vez; el backfill de antes de
   assert.deepEqual([first?.workoutId, first?.trigger, first?.status, first?.hevyDerived], ['wsync-poll-new', 'scheduled', 'evaluating', true]);
   assert.equal(agent.host.runs.get(userId, first!.runId!)?.kind, 'workout');
   await syncHevy(userId);
-  assert.deepEqual([evaluations(userId).length, quotaSpent(userId)], [1, 1], 'la misma, sin cupo');
+  assert.deepEqual([evaluations(userId).length, requested(userId)], [1, 1], 'la misma');
 
   fake.putWorkout(hevyUser, makeWorkout('wsync-poll-second', Date.now() + HOUR_MS));
   await syncHevy(userId);
-  assert.deepEqual([evaluations(userId).length, quotaSpent(userId)], [2, 2], 'dos entrenos en un día, dos evaluaciones');
-  Array.from({ length: WORKOUT.dailyQuota - 2 }, () => recordAudit(userId, 'ai.workout'));
+  assert.deepEqual([evaluations(userId).length, requested(userId)], [2, 2], 'dos entrenos en un día, dos evaluaciones');
   fake.putWorkout(hevyUser, makeWorkout('wsync-poll-third', Date.now() + 2 * HOUR_MS));
   await syncHevy(userId);
-  assert.deepEqual([evaluations(userId).length, quotaSpent(userId)], [2, WORKOUT.dailyQuota], 'pasado el cupo, ninguna');
+  assert.deepEqual([evaluations(userId).length, requested(userId)], [3, 3], 'ni el tercero tiene tope');
 });
 
 test('el webhook de un entreno nuevo también la pide; quien no la pidió no la recibe', async () => {
@@ -84,7 +81,7 @@ test('el webhook de un entreno nuevo también la pide; quien no la pidió no la 
   assert.equal(evaluations(quiet.userId).length, 0);
 });
 
-test('nunca bajo on_demand; bajo none solo el responsable; sin runner, nada ni cupo', async () => {
+test('nunca bajo on_demand; bajo none solo el responsable; sin runner, nada', async () => {
   process.env.HEVY_AI_APPROVAL = 'on_demand';
   const onDemand = await syncedUser('wsync-on-demand');
   fake.putWorkout(onDemand.hevyUser, makeWorkout('wsync-on-demand-new', Date.now()));
@@ -96,7 +93,7 @@ test('nunca bajo on_demand; bajo none solo el responsable; sin runner, nada ni c
   const stranger = await syncedUser('wsync-stranger');
   fake.putWorkout(stranger.hevyUser, makeWorkout('wsync-stranger-new', Date.now()));
   await syncHevy(stranger.userId);
-  assert.deepEqual([evaluations(stranger.userId).length, quotaSpent(stranger.userId)], [0, 0], 'none: no es el responsable');
+  assert.deepEqual([evaluations(stranger.userId).length, requested(stranger.userId)], [0, 0], 'none: no es el responsable');
   const owner = await syncedUser('wsync-owner');
   fake.putWorkout(owner.hevyUser, makeWorkout('wsync-owner-new', Date.now()));
   await syncHevy(owner.userId);
@@ -106,7 +103,7 @@ test('nunca bajo on_demand; bajo none solo el responsable; sin runner, nada ni c
   const idle = await syncedUser('wsync-idle', { runner: false });
   fake.putWorkout(idle.hevyUser, makeWorkout('wsync-idle-new', Date.now()));
   await syncHevy(idle.userId);
-  assert.deepEqual([evaluations(idle.userId).length, quotaSpent(idle.userId)], [0, 0]);
+  assert.deepEqual([evaluations(idle.userId).length, requested(idle.userId)], [0, 0]);
 });
 
 test('un fallo al pedirla (aquí, sin su tabla) no sale de scheduleWorkoutEvaluation: la sync sigue', async () => {

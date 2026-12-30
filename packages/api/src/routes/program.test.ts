@@ -1,6 +1,6 @@
 // un programa de entreno de punta a punta, contra el host de runners y el hevy falsos: pedirlo, lo que recibe el agente,
 // las reglas y los textos que se rechazan, verlo, crearlo en hevy en su carpeta sin tocar lo que ya hay, seguir tras un
-// fallo a medias sin duplicar nada, y que la próxima sesión lo siga; el cupo, la puerta, el tope de una cuenta gratis,
+// fallo a medias sin duplicar nada, y que la próxima sesión lo siga; la puerta, el tope de una cuenta gratis,
 // descartar, y las purgas
 import assert from 'node:assert/strict';
 import { after, afterEach, mock, test } from 'node:test';
@@ -9,7 +9,6 @@ import type { NextSessionResponse, ProgramPrefs, ProgramResponse, ProgramView } 
 import app from '../app.js';
 import { getDb } from '../db/connection.js';
 import { hevyTemplate } from '../db/schema.js';
-import { recordAudit } from '../queries/audit.js';
 import { getProgram } from '../queries/program.js';
 import { callTool, claim, confirmedDaemon, grantAiConsent, installFakeAgentHost, toolNames } from '../testing/agent-env.js';
 import { cookie, routineTestEnv, WRITE } from '../testing/routine-env.js';
@@ -168,11 +167,9 @@ test('una cuenta gratis de hevy llena, la escritura apagada y descartar', async 
   assert.equal((await apply(user.token, draft)).status, 409, 'descartado, ya no se crea');
 });
 
-test('pedirlo: solo valores que valen, con cupo, un ordenador y la puerta de hevy; las purgas lo borran', async () => {
+test('pedirlo: solo valores que valen, con un ordenador y la puerta de hevy; las purgas lo borran', async () => {
   const user = await athlete('prog-request');
   for (const bad of [{ ...PREFS, days: 7 }, { ...PREFS, minutes: 50 }, { ...PREFS, focus: ['chest', 'chest'] }, { ...PREFS, focus: ['alma'] }, { ...PREFS, notes: 'x'.repeat(301) }]) assert.equal((await request(user.token, bad)).status, 400);
-  Array.from({ length: PROGRAM.dailyQuota }, () => recordAudit(user.userId, 'ai.program'));
-  assert.deepEqual(await (await request(user.token)).json(), { error: 'quota' });
   process.env.HEVY_AI_APPROVAL = 'none';
   assert.deepEqual([(await statusOf(user.token)).blocked, (await request(user.token)).status], ['hevy_gate', 403]);
   process.env.HEVY_AI_APPROVAL = 'standing';

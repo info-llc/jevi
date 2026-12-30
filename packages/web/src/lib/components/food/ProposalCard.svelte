@@ -62,12 +62,10 @@
       : [...new Set(kept.map((line) => newFood(proposal.items[line.index]!)))].filter((index) => index !== null),
   );
   const servingsValue = $derived(parseAmount(servings));
-  const named = $derived(goal === 'meal' || goal === 'recipe');
   const ready = $derived(
     (goal === 'food' ? creating.length > 0 : kept.length > 0) &&
       creating.every((index) => reviewed[index]) &&
-      (!named || !!name.trim()) &&
-      (goal !== 'recipe' || (servingsValue !== null && servingsValue >= MEAL_LIBRARY_LIMITS.minServings)),
+      (goal !== 'recipe' || (!!name.trim() && servingsValue !== null && servingsValue >= MEAL_LIBRARY_LIMITS.minServings)),
   );
   // una etiqueta cuya energía no cuadra con sus macros (una estimada ya viene comprobada)
   const mismatched = $derived(proposal.foods.filter((food) => food.origin !== ESTIMATED_ORIGIN && atwaterCheck(food.per100).warn));
@@ -78,8 +76,7 @@
     onConfirm({
       items: kept,
       foods: creating.map((index) => ({ index, ...reviewed[index]! })),
-      ...(named && { name: name.trim() }),
-      ...(goal === 'recipe' && { servings: servingsValue!, cookedWeightG: parseAmount(cooked) || null }),
+      ...(goal === 'recipe' && { name: name.trim(), servings: servingsValue!, cookedWeightG: parseAmount(cooked) || null }),
     });
   }
 </script>
@@ -87,10 +84,8 @@
 <!-- lo valida ready: un campo obligatorio en unos datos plegados frenaría el envío sin decirlo -->
 <form novalidate onsubmit={confirm}>
   <fieldset disabled={readonly}>
-    {#if named}
-      <label class="field"><span>{m.field_name()}</span><input type="text" required maxlength={MEAL_LIBRARY_LIMITS.nameChars} bind:value={name} /></label>
-    {/if}
     {#if goal === 'recipe'}
+      <label class="field"><span>{m.field_name()}</span><input type="text" required maxlength={MEAL_LIBRARY_LIMITS.nameChars} bind:value={name} /></label>
       <div class="row">
         <label class="field"><span>{m.recipe_servings()}</span><input type="text" inputmode="decimal" required bind:value={servings} /></label>
         <label class="field"><span>{m.recipe_cooked_weight()}</span><input type="text" inputmode="decimal" bind:value={cooked} /></label>

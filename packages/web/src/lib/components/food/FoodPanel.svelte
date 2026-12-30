@@ -38,7 +38,7 @@
   const serving = $derived(food.servingG ? { label: m.food_serving(), grams: food.servingG } : null);
   const portions = $derived([...(serving ? [serving] : []), ...food.portions]);
   // la ficha se monta de nuevo con cada alimento
-  const opening = untrack(() => openingMeasure(last, portions, serving));
+  const opening = untrack(() => openingMeasure(last, portions, serving, food.servingsOnly));
   let portion = $state.raw(opening.portion);
   let quantity = $state(String(opening.quantity));
 
@@ -85,10 +85,10 @@
       <input class="num" type="text" inputmode="decimal" autocomplete="off" required aria-label={portion ? m.food_portions_count() : m.food_amount()} bind:value={quantity} />
       <button type="button" class="button secondary icon" aria-label={m.food_more()} onclick={() => step(1)}><Plus size={20} aria-hidden="true" /></button>
     </div>
-    <p class="muted small" aria-live="polite">{portion ? `× ${portion.label} = ${gramsLabel(grams ?? 0)}` : m.food_grams()}</p>
+    <p class="muted small" aria-live="polite">{portion ? `× ${portion.label}${food.servingsOnly ? '' : ` = ${gramsLabel(grams ?? 0)}`}` : m.food_grams()}</p>
   </div>
 
-  {#if portions.length}
+  {#if portions.length && !food.servingsOnly}
     <div class="chips">
       <button type="button" class="chip" aria-pressed={!portion} onclick={() => pick(null)}>{m.food_grams()}</button>
       {#each portions as option (option.label)}

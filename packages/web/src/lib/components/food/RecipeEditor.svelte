@@ -1,9 +1,10 @@
 <script lang="ts">
   // editor de una receta: nombre, raciones, peso cocinado opcional e ingredientes (búsqueda de alimentos, gramos en
-  // crudo); la vista previa por ración sale de recipeNutrition, el mismo cálculo que hace la api al guardarla
+  // crudo; una línea sin alimento detrás se queda como está); la vista previa por ración sale de recipeNutrition, el mismo cálculo que hace la api al guardarla
   import { untrack } from 'svelte';
   import {
     GRAMS_PER_100,
+    isWeighed,
     MEAL_LIBRARY_ERRORS,
     MEAL_LIBRARY_LIMITS,
     NUTRITION_ERRORS,
@@ -11,13 +12,14 @@
     scaleNutrients,
     type FoodHit,
     type FoodRef,
+    type ItemSource,
     type Nutrients,
     type Recipe,
     type RecipeInput,
   } from '@jevi/contracts';
   import { m } from '$lib/paraglide/messages';
   import { api, apiErrorCode } from '$lib/api';
-  import { grams as gramsLabel, kcal, parseAmount, SOURCE_LABELS } from '$lib/nutrition';
+  import { grams as gramsLabel, kcal, parseAmount, perServing, SOURCE_LABELS } from '$lib/nutrition';
 
   let { recipe, onSaved, onCancel }: { recipe: Recipe | null; onSaved: (recipe: Recipe) => void; onCancel: () => void } = $props();
 
@@ -26,11 +28,14 @@
 
   interface Ingredient {
     key: number;
-    ref: FoodRef;
+    // null: sin alimento detrás
+    ref: FoodRef | null;
     name: string;
-    source: FoodHit['source'];
+    source: ItemSource;
     per100: Nutrients;
     amount: string;
+    // sus nutrientes, si no tiene peso
+    whole: Nutrients | null;
   }
 
   const initial = untrack(() => recipe);
@@ -44,8 +49,9 @@
       ref: item.ref,
       name: item.name,
       source: item.source,
-      per100: scaleNutrients(item.nutrients, GRAMS_PER_100 / item.grams),
-      amount: String(item.grams),
+      per100: scaleNutrients(item.nutrients, GRAMS_PER_100 / (item.grams ?? GRAMS_PER_100)),
+      amount: String(item.grams ?? ''),
+      whole: item.grams === null ? item.nutrients : null,
     })),
   );
   let nextKey = untrack(() => ingredients.length);
@@ -59,12 +65,17 @@
     const value = parseAmount(raw);
     return value !== null && value >= min ? value : null;
   };
-  const lines = $derived(ingredients.map((item) => ({ item, grams: atLeast(item.amount, MEAL_LIBRARY_LIMITS.minGrams) })));
+  const lines = $derived(
+    ingredients.map((item) => {
+      const grams = item.whole ? null : atLeast(item.amount, MEAL_LIBRARY_LIMITS.minGrams);
+      return { item, grams, valid: !!item.whole || grams !== null, nutrients: item.whole ?? scaleNutrients(item.per100, (grams ?? 0) / GRAMS_PER_100) };
+    }),
+  );
   const servingsValue = $derived(atLeast(servings, MEAL_LIBRARY_LIMITS.minServings));
   const nutrition = $derived(
-    servingsValue && lines.length && lines.every((line) => line.grams)
+    servingsValue && lines.length && lines.every((line) => line.valid)
       ? recipeNutrition(
-          lines.map(({ item, grams }) => ({ grams: grams!, nutrients: scaleNutrients(item.per100, grams! / GRAMS_PER_100) })),
+          lines,
           servingsValue,
           atLeast(cooked, MEAL_LIBRARY_LIMITS.minGrams),
         )
@@ -94,7 +105,7 @@
   });
 
   function add(hit: FoodHit) {
-    ingredients.push({ key: nextKey++, ref: hit.ref, name: hit.name, source: hit.source, per100: hit.per100, amount: DEFAULT_GRAMS });
+    ingredients.push({ key: nextKey++, ref: hit.ref, name: hit.name, source: hit.source, per100: hit.per100, amount: DEFAULT_GRAMS, whole: null });
     query = '';
   }
 
@@ -107,7 +118,7 @@
       name: name.trim(),
       servings: servingsValue,
       cookedWeightG: atLeast(cooked, MEAL_LIBRARY_LIMITS.minGrams),
-      items: lines.map(({ item, grams }) => ({ ref: item.ref, grams: grams! })),
+      items: lines.map(({ item, grams, nutrients }) => (item.ref && grams ? { ref: item.ref, grams } : { name: item.name, grams, nutrients })),
     };
     busy = true;
     error = null;
@@ -140,11 +151,10 @@
   {#if ingredients.length}
     <ul class="items">
       {#each ingredients as item, index (item.key)}
-        {@const grams = atLeast(item.amount, MEAL_LIBRARY_LIMITS.minGrams)}
         <li>
           <span class="name">{item.name} <span class="badge neutral">{SOURCE_LABELS[item.source]()}</span></span>
-          <input type="text" inputmode="decimal" aria-label={m.recipe_ingredient_grams()} bind:value={item.amount} />
-          <span class="muted">{grams ? kcal((item.per100.kcal * grams) / GRAMS_PER_100) : ''}</span>
+          {#if !item.whole}<input type="text" inputmode="decimal" aria-label={m.recipe_ingredient_grams()} bind:value={item.amount} />{/if}
+          <span class="muted">{lines[index]?.valid ? kcal(lines[index]!.nutrients.kcal) : ''}</span>
           <button type="button" class="link" onclick={() => remove(index)}>{m.action_remove()}</button>
         </li>
       {/each}
@@ -171,7 +181,7 @@
 
   {#if nutrition}
     <p>
-      <strong>{m.recipe_per_serving({ grams: gramsLabel(nutrition.servingG) })}: {kcal(nutrition.perServing.kcal)}</strong>
+      <strong>{perServing({ ...nutrition, weighed: isWeighed(lines, atLeast(cooked, MEAL_LIBRARY_LIMITS.minGrams)) })}</strong>
       <span class="muted">
         · {m.macro_protein()} {gramsLabel(nutrition.perServing.protein)} · {m.macro_carbs()} {gramsLabel(nutrition.perServing.carbs)} · {m.macro_fat()}
         {gramsLabel(nutrition.perServing.fat)}</span

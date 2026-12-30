@@ -1,6 +1,6 @@
 // utilidades de la ui de comida y peso: el día local del navegador, la comida por defecto según la hora, etiquetas
 // de comidas, estados y orígenes, y formato de números en el idioma del titular
-import { localDate, MAX_ITEM_KCAL, MEAL_LIBRARY_ERRORS, NUTRITION_ERRORS, type DayStatus, type FoodHit, type FoodSource, type ItemSource, type MealSlot, type Nutrients, type WeightSource } from '@jevi/contracts';
+import { localDate, MAX_ITEM_KCAL, MEAL_LIBRARY_ERRORS, NUTRITION_ERRORS, type DayStatus, type FoodHit, type FoodSource, type ItemSource, type MealSlot, type Nutrients, type Recipe, type WeightSource } from '@jevi/contracts';
 import { m } from '$lib/paraglide/messages';
 import { getLocale } from '$lib/i18n';
 import { DATE_PARAM, FOOD_PATH } from '$lib/paths';
@@ -15,6 +15,7 @@ const SLOT_UNTIL_HOUR: readonly [number, MealSlot][] = [
 ];
 const KCAL_DIGITS = 0;
 const GRAM_DIGITS = 1;
+const SERVING_DIGITS = 2;
 
 export const browserTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const today = (): string => localDate(Date.now(), browserTimeZone());
@@ -59,8 +60,12 @@ const FOOD_ERROR_TEXT: Readonly<Record<string, () => string>> = {
   [NUTRITION_ERRORS.duplicateEan]: m.userfood_duplicate,
   [NUTRITION_ERRORS.rateLimited]: m.rate_limited,
   [MEAL_LIBRARY_ERRORS.libraryFull]: m.library_full,
-  [MEAL_LIBRARY_ERRORS.tooManyItems]: m.saved_meal_too_many,
+  [MEAL_LIBRARY_ERRORS.tooManyItems]: m.recipe_too_many,
 };
+/** lo que trae una ración, con su peso si se sabe */
+export const perServing = ({ weighed, servingG, perServing: { kcal: energy } }: Pick<Recipe, 'weighed' | 'servingG' | 'perServing'>): string =>
+  weighed ? `${m.recipe_per_serving({ grams: grams(servingG) })}: ${kcal(energy)}` : m.estimate_per_serving({ kcal: kcal(energy) });
+
 /** el texto de un código de error de la api de comida; null si no es de los suyos */
 export const foodErrorText = (code: string | null | undefined): string | null => (code && FOOD_ERROR_TEXT[code]?.()) || null;
 
@@ -74,6 +79,7 @@ export const WEIGHT_SOURCE_LABELS: Record<WeightSource, () => string> = {
 const formatter = (digits: number) => new Intl.NumberFormat(getLocale(), { maximumFractionDigits: digits });
 export const kcal = (value: number): string => m.kcal_value({ kcal: formatter(KCAL_DIGITS).format(value) });
 export const grams = (value: number | null): string => m.grams_value({ grams: formatter(GRAM_DIGITS).format(value ?? 0) });
+export const servingsText = (servings: number): string => (servings === 1 ? m.recipe_one_serving() : m.recipe_some_servings({ servings: formatter(SERVING_DIGITS).format(servings) }));
 export const integer = (value: number): string => formatter(KCAL_DIGITS).format(value);
 export const decimal = (value: number): string => formatter(GRAM_DIGITS).format(value);
 

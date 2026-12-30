@@ -1,7 +1,7 @@
-// recetas, comidas guardadas y el texto de una comida: lo que el titular reutiliza para registrar más rápido. una
-// receta es un alimento más (recipe:<id>) que se registra por raciones; sus nutrientes salen en código de la foto de
-// cada ingrediente
-import { GRAMS_PER_100, scaleNutrients, sumNutrients, type FoodHit, type FoodRef, type FoodSource, type MealItemInput, type MealItemView, type MealSlot, type Nutrients } from './nutrition.js';
+// recetas y el texto de una comida: lo que el titular reutiliza para registrar más rápido. una receta es un plato o una
+// comida que repite (entonces, de una ración) y un alimento más (recipe:<id>) que se registra por raciones; sus
+// nutrientes salen en código de la foto de cada ingrediente
+import { GRAMS_PER_100, scaleNutrients, sumNutrients, type FoodHit, type FoodRef, type ItemSource, type MealSlot, type Nutrients } from './nutrition.js';
 
 export const MEAL_LIBRARY_LIMITS = {
   nameChars: 120,
@@ -12,23 +12,20 @@ export const MEAL_LIBRARY_LIMITS = {
   minGrams: 1,
   maxCookedWeightG: 50_000,
   // por titular
-  recipes: 200,
-  savedMeals: 100,
+  recipes: 300,
   userFoods: 1_000,
 } as const;
 
 // códigos de error (cuerpo { error }) que la web distingue
 export const MEAL_LIBRARY_ERRORS = {
   libraryFull: 'library_full',
-  // ese momento del día tiene más líneas de las que caben en una comida
+  // más líneas de las que caben en una receta
   tooManyItems: 'too_many_items',
 } as const;
 
-export interface RecipeItemInput {
-  ref: FoodRef;
-  // en crudo, tal como entra en la receta
-  grams: number;
-}
+// en crudo, tal como entra en la receta; otra receta entra como sus ingredientes. sin alimento detrás, sus nutrientes
+// son los de la línea entera y puede no tener peso
+export type RecipeItemInput = { ref: FoodRef; grams: number } | { name: string; grams: number | null; nutrients: Nutrients };
 
 export interface RecipeInput {
   name: string;
@@ -38,12 +35,19 @@ export interface RecipeInput {
   items: RecipeItemInput[];
 }
 
+// lo registrado ese día en ese momento, como receta de una ración
+export interface RecipeFromDay {
+  name: string;
+  localDate: string;
+  slot: MealSlot;
+}
+
 export interface RecipeItemView {
-  ref: FoodRef;
-  source: FoodSource;
+  ref: FoodRef | null;
+  source: ItemSource;
   name: string;
   brand: string | null;
-  grams: number;
+  grams: number | null;
   // de la línea entera
   nutrients: Nutrients;
 }
@@ -63,16 +67,28 @@ export interface Recipe extends RecipeNutrition {
   servings: number;
   cookedWeightG: number | null;
   items: RecipeItemView[];
+  // false: alguna línea no tiene peso y los gramos de la ración no son de verdad
+  weighed: boolean;
+  lastUsedAt: number | null;
+  updatedAt: number;
 }
 
 export interface RecipesResponse {
   recipes: Recipe[];
 }
 
+type Weighable = Pick<RecipeItemView, 'grams' | 'nutrients'>;
+// una línea sin peso (kcal tecleadas) cuenta con uno supuesto: el que la deja en una densidad posible
+const UNWEIGHED_KCAL_PER_G = 2;
+const UNWEIGHED_G_PER_MACRO_G = 2;
+const lineWeight = ({ grams, nutrients: { kcal, protein, carbs, fat, fiber, alcohol } }: Weighable): number =>
+  grams ?? Math.max(1, kcal / UNWEIGHED_KCAL_PER_G, UNWEIGHED_G_PER_MACRO_G * (protein + carbs + fat + (fiber ?? 0) + (alcohol ?? 0)));
+export const isWeighed = (items: readonly Pick<RecipeItemView, 'grams'>[], cookedWeightG: number | null): boolean => cookedWeightG !== null || items.every((item) => item.grams !== null);
+
 /** nutrientes de una receta: el total de sus líneas repartido por su peso (el cocinado si se pesó) y por ración */
-export function recipeNutrition(items: readonly Pick<RecipeItemView, 'grams' | 'nutrients'>[], servings: number, cookedWeightG: number | null): RecipeNutrition {
+export function recipeNutrition(items: readonly Weighable[], servings: number, cookedWeightG: number | null): RecipeNutrition {
   const totals = sumNutrients(items.map((item) => item.nutrients));
-  const weightG = cookedWeightG ?? items.reduce((sum, item) => sum + item.grams, 0);
+  const weightG = cookedWeightG ?? items.reduce((sum, item) => sum + lineWeight(item), 0);
   return {
     totals,
     weightG,
@@ -80,27 +96,6 @@ export function recipeNutrition(items: readonly Pick<RecipeItemView, 'grams' | '
     per100: scaleNutrients(totals, weightG > 0 ? GRAMS_PER_100 / weightG : 0),
     perServing: scaleNutrients(totals, 1 / servings),
   };
-}
-
-// guarda lo registrado ese día en ese momento (las líneas con la foto de sus nutrientes) o unas líneas sin registrarlas
-export type SavedMealCreateRequest = { name: string; slot: MealSlot } & ({ localDate: string } | { items: MealItemInput[] });
-
-export interface SavedMeal {
-  id: number;
-  name: string;
-  slot: MealSlot;
-  items: MealItemView[];
-  totals: Nutrients;
-  lastUsedAt: number | null;
-}
-
-export interface SavedMealsResponse {
-  meals: SavedMeal[];
-}
-
-export interface SavedMealLogRequest {
-  localDate: string;
-  slot: MealSlot;
 }
 
 // tope del texto de una comida: la api rechaza uno más largo y la gramática no mira más allá

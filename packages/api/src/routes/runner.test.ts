@@ -363,7 +363,7 @@ test('/oauth/*: el tope de cuerpo de oauth-as (413 invalid_request) y /oauth/tok
   assert.notEqual((await attempt('203.0.113.8')).status, 429, 'otra ip, otro cupo');
 });
 
-test('la foto mira consentimiento, runner y cupo antes de leer el cuerpo, y las subidas tienen tope por titular', async () => {
+test('la foto mira consentimiento y runner antes de leer el cuerpo, y las subidas tienen tope por titular', async () => {
   const oversized = new Uint8Array(MEAL_PHOTO.bodyBytes + 1);
   const lone = testUser('runner-photo-gate');
   assert.equal((await uploadPhoto(lone.token, oversized)).status, 403, 'sin ia, antes que el 413');

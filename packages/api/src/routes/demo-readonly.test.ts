@@ -48,7 +48,6 @@ const DEMO_READS = new Set([
   'GET /api/meal-estimates',
   'GET /api/recipes',
   'GET /api/recipes/:id',
-  'GET /api/saved-meals',
   'GET /api/program',
   'GET /api/cycles',
   'GET /api/weekly',

@@ -1,7 +1,7 @@
 <script lang="ts">
   // /food: el día con navegación por fechas, lo que queda para los objetivos, las estimaciones de ia por revisar y sus
-  // cuatro comidas, cada una con su + (abre el alta en ella), sus líneas (tocar una la corrige) y guardarla para
-  // repetirla; el titular declara el día completo o parcial. sin consentimiento de salud, el que lo pide
+  // cuatro comidas, cada una con su + (abre el alta en ella), sus líneas (tocar una la corrige) y guardarla como
+  // receta para repetirla; el titular declara el día completo o parcial. sin consentimiento de salud, el que lo pide
   import { goto, invalidate } from '$app/navigation';
   import CalendarCheck from '@lucide/svelte/icons/calendar-check';
   import ChefHat from '@lucide/svelte/icons/chef-hat';
@@ -11,7 +11,6 @@
   import X from '@lucide/svelte/icons/x';
   import {
     addDays,
-    MEAL_LIBRARY_ERRORS,
     MEAL_LIBRARY_LIMITS,
     MEAL_SLOTS,
     sumNutrients,
@@ -24,7 +23,7 @@
   import { api, apiErrorCode } from '$lib/api';
   import { getLocale } from '$lib/i18n';
   import { addFoodHref, DAY_DEPENDENCY, RECIPES_PATH, SETUP_PATH } from '$lib/paths';
-  import { dayHref, grams as gramsLabel, integer, kcal, SLOT_LABELS, STATUS_LABELS, today } from '$lib/nutrition';
+  import { dayHref, foodErrorText, grams as gramsLabel, integer, kcal, servingsText, SLOT_LABELS, STATUS_LABELS, today } from '$lib/nutrition';
   import EditItem from '$lib/components/food/EditItem.svelte';
   import MealEstimates from '$lib/components/food/MealEstimates.svelte';
   import FuelSummary from '$lib/components/FuelSummary.svelte';
@@ -53,7 +52,7 @@
   );
   const macros = ({ protein, carbs, fat }: { protein: number; carbs: number; fat: number }): string =>
     [`${m.macro_protein()} ${gramsLabel(Math.round(protein))}`, `${m.macro_carbs()} ${gramsLabel(Math.round(carbs))}`, `${m.macro_fat()} ${gramsLabel(Math.round(fat))}`].join(SEPARATOR);
-  const describe = (item: MealItemView): string => [item.grams === null ? m.source_manual() : gramsLabel(item.grams), item.brand].filter(Boolean).join(SEPARATOR);
+  const describe = (item: MealItemView): string => [item.servings ? servingsText(item.servings) : item.grams === null ? m.source_manual() : gramsLabel(item.grams), item.brand].filter(Boolean).join(SEPARATOR);
 
   const show = (date: string) => goto(dayHref(date), { keepFocus: true, noScroll: true });
 
@@ -77,22 +76,20 @@
     }
   }
 
-  async function saveMeal(event: SubmitEvent) {
+  async function saveRecipe(event: SubmitEvent) {
     event.preventDefault();
     const name = saving?.name.trim();
     if (!saving || !name || !day) return;
     busy = true;
     saveNotice = null;
     try {
-      await api.saveMeal({ name, localDate: day.date, slot: saving.slot });
+      await api.createRecipe({ name, localDate: day.date, slot: saving.slot });
       saving = null;
-      saveNotice = m.saved_meal_saved();
+      saveNotice = m.recipe_saved();
     } catch (err) {
-      const code = apiErrorCode(err);
-      if (code === MEAL_LIBRARY_ERRORS.libraryFull) saveNotice = m.library_full();
-      else if (code === MEAL_LIBRARY_ERRORS.tooManyItems) saveNotice = m.saved_meal_too_many();
-      else {
-        console.error('[food] guardar comida fallido:', err);
+      saveNotice = foodErrorText(apiErrorCode(err));
+      if (!saveNotice) {
+        console.error('[food] guardar receta fallido:', err);
         failure = m.error_generic();
       }
     } finally {
@@ -135,7 +132,7 @@
           </div>
         {/if}
       </section>
-      {#if data.estimates?.length}<MealEstimates estimates={data.estimates} readonly={data.readonly} onSaved={(goal) => (saveNotice = goal === 'meal' ? m.saved_meal_saved() : m.estimate_saved())} />{/if}
+      {#if data.estimates?.length}<MealEstimates estimates={data.estimates} readonly={data.readonly} onSaved={() => (saveNotice = m.estimate_saved())} />{/if}
     </div>
 
     <div class="column">
@@ -165,22 +162,22 @@
                 </li>
               {/each}
             </ul>
-            {#if !data.readonly}
+            {#if !data.readonly && !(group.items.length === 1 && group.items[0]!.servings)}
               {#if saving?.slot === group.slot}
-                <form onsubmit={saveMeal}>
+                <form onsubmit={saveRecipe}>
                   <input
                     type="text"
                     required
                     maxlength={MEAL_LIBRARY_LIMITS.nameChars}
                     aria-label={m.field_name()}
-                    placeholder={m.saved_meal_name_placeholder()}
+                    placeholder={m.recipe_name_placeholder()}
                     bind:value={saving.name}
                   />
                   <button class="button" type="submit" disabled={busy}>{m.action_save()}</button>
                   <button type="button" class="button secondary icon" aria-label={m.action_cancel()} onclick={() => (saving = null)}><X size={20} aria-hidden="true" /></button>
                 </form>
               {:else}
-                <button type="button" class="link save" onclick={() => (saving = { slot: group.slot, name: '' })}>{m.saved_meal_save()}</button>
+                <button type="button" class="link save" onclick={() => (saving = { slot: group.slot, name: '' })}>{m.recipe_save()}</button>
               {/if}
             {/if}
           {/if}

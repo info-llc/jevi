@@ -1,6 +1,6 @@
 // la revisión semanal con el agente del titular (plan §9): una evaluación por semana iso cerrada y su run de clase
-// weekly nacen juntos (sin runner confirmado, sin consentimiento de ia o pasado el cupo, ninguno). pedirla otra vez
-// devuelve la misma sin gastar cupo; una fallida se reabre con el botón, y una hecha se repite con él si lo pide (hasta
+// weekly nacen juntos (sin runner confirmado o sin consentimiento de ia, ninguno). pedirla otra vez
+// devuelve la misma; una fallida se reabre con el botón, y una hecha se repite con él si lo pide (hasta
 // que se acepta algo de ella). el lunes la pide la petición fija, salvo bajo HEVY_AI_APPROVAL on_demand (solo el botón). el agente la escribe con submit_evaluation (lint en código) y propone
 // objetivos y cambios de rutina que el titular confirma (solo los de una hecha de la última semana cerrada, en la versión
 // que vio) o descarta: los objetivos por el mismo camino que a mano, con el tope de paso frente a los vigentes
@@ -23,7 +23,7 @@ import {
   type WeeklyTrigger,
 } from '@jevi/contracts';
 import { config } from '../../config.js';
-import { countAuditSince, recordAudit } from '../../queries/audit.js';
+import { recordAudit } from '../../queries/audit.js';
 import { consentInForce } from '../../queries/consents.js';
 import { getUser } from '../../queries/users.js';
 import {
@@ -93,7 +93,7 @@ export function weeklyEvaluationView(row: WeeklyEvaluationRow): WeeklyEvaluation
 /** la semana iso que acabó antes de hoy en la zona del titular */
 export const lastClosedWeek = (now: number, timezone: string): string => addDays(weekStartOf(localDate(now, timezone)), -DAYS_PER_WEEK);
 
-/** la revisión de una semana cerrada: la que ya hay (sin cupo) o una nueva con su run */
+/** la revisión de una semana cerrada: la que ya hay o una nueva con su run */
 export function requestWeeklyEvaluation(userId: number, weekStart: string, trigger: WeeklyTrigger, now: number, redo = false): WeeklyEvaluationView | { error: AgentError } {
   const ready = agentReady(userId);
   if ('error' in ready) return ready;
@@ -104,8 +104,6 @@ export function requestWeeklyEvaluation(userId: number, weekStart: string, trigg
   // una fallida solo la reabre el botón (el lunes no reintenta en cada tick); una hecha, solo si pide repetirla y aún puede
   const reopens = trigger === 'button' && (existing?.status === 'failed' || (redo && existing !== null && weeklyEvaluationView(existing).redoable));
   if (existing && !reopens) return weeklyEvaluationView(existing);
-  if (countAuditSince(userId, 'ai.weekly', new Date(now - WEEKLY.quotaWindowMs)) >= WEEKLY.dailyQuota) return { error: AGENT_ERRORS.quota };
-  // en el mismo tramo síncrono que la comprobación: dos peticiones a la vez no pasan las dos el cupo
   recordAudit(userId, 'ai.weekly');
   const evaluation = existing ? reopenWeeklyEvaluation(userId, existing.id, trigger) : createWeeklyEvaluation(userId, weekStart, trigger);
   if (!evaluation) return { error: AGENT_ERRORS.closed };
@@ -145,7 +143,7 @@ export function latestReview(userId: number, now: number): LatestReview | null {
 }
 
 /** el tick de los lunes: desde las 06:00 de cada zona, la semana anterior de quien lo pidió (nunca bajo on_demand).
- *  devuelve cuántas peticiones nuevas pasaron (una semana ya pedida no cuenta); un titular sin runner o sin cupo se
+ *  devuelve cuántas peticiones nuevas pasaron (una semana ya pedida no cuenta); un titular sin runner se
  *  salta y lo intenta el siguiente tick */
 export function scheduleWeeklyEvaluations(now: number): number {
   if (config.hevyAiApproval === 'on_demand') return 0;
