@@ -114,7 +114,7 @@
   </nav>
 
   <div class="dashboard">
-    <div class="column">
+    <div class="column whole">
       <section class="card">
         <div class="card-head">
           <h2>{m.today_energy_title()}</h2>
@@ -135,57 +135,55 @@
       {#if data.estimates?.length}<MealEstimates estimates={data.estimates} readonly={data.readonly} onSaved={() => (saveNotice = m.estimate_saved())} />{/if}
     </div>
 
-    <div class="column">
-      {#each slots as group (group.slot)}
-        <section class="card meal">
-          <div class="card-head">
-            <h2>{SLOT_LABELS[group.slot]()}</h2>
-            {#if group.items.length}<p class="sum"><strong class="num">{integer(group.totals.kcal)}</strong> <span class="muted small">kcal</span></p>{/if}
-            {#if !data.readonly}
-              <a class="button secondary icon add" href={addFoodHref(day.date, group.slot)} aria-label={m.food_add_in({ meal: SLOT_LABELS[group.slot]() })}><Plus size={20} aria-hidden="true" /></a>
-            {/if}
-          </div>
-          {#if group.items.length}
-            <p class="muted small">{macros(group.totals)}</p>
-            <ul>
-              {#each group.items as item (item.id)}
-                <li>
-                  {#snippet line()}
-                    <span class="what"><span>{item.name}</span><span class="muted small">{describe(item)}</span></span>
-                    <span class="num">{integer(item.nutrients.kcal)}</span>
-                  {/snippet}
-                  {#if data.readonly}
-                    <div class="line">{@render line()}</div>
-                  {:else}
-                    <button type="button" class="line" onclick={() => edit(item, group.slot)}>{@render line()}</button>
-                  {/if}
-                </li>
-              {/each}
-            </ul>
-            {#if !data.readonly && !(group.items.length === 1 && group.items[0]!.servings)}
-              {#if saving?.slot === group.slot}
-                <form onsubmit={saveRecipe}>
-                  <input
-                    type="text"
-                    required
-                    maxlength={MEAL_LIBRARY_LIMITS.nameChars}
-                    aria-label={m.field_name()}
-                    placeholder={m.recipe_name_placeholder()}
-                    bind:value={saving.name}
-                  />
-                  <button class="button" type="submit" disabled={busy}>{m.action_save()}</button>
-                  <button type="button" class="button secondary icon" aria-label={m.action_cancel()} onclick={() => (saving = null)}><X size={20} aria-hidden="true" /></button>
-                </form>
-              {:else}
-                <button type="button" class="link save" onclick={() => (saving = { slot: group.slot, name: '' })}>{m.recipe_save()}</button>
-              {/if}
+    {#each slots as group (group.slot)}
+      <section class="card meal">
+        <div class="card-head">
+          <h2>{SLOT_LABELS[group.slot]()}</h2>
+          {#if group.items.length}<p class="sum"><strong class="num">{integer(group.totals.kcal)}</strong> <span class="muted small">kcal</span></p>{/if}
+          {#if !data.readonly}
+            <a class="button secondary icon add" href={addFoodHref(day.date, group.slot)} aria-label={m.food_add_in({ meal: SLOT_LABELS[group.slot]() })}><Plus size={20} aria-hidden="true" /></a>
+          {/if}
+        </div>
+        {#if group.items.length}
+          <p class="muted small">{macros(group.totals)}</p>
+          <ul>
+            {#each group.items as item (item.id)}
+              <li>
+                {#snippet line()}
+                  <span class="what"><span>{item.name}</span><span class="muted small">{describe(item)}</span></span>
+                  <span class="num">{integer(item.nutrients.kcal)}</span>
+                {/snippet}
+                {#if data.readonly}
+                  <div class="line">{@render line()}</div>
+                {:else}
+                  <button type="button" class="line" onclick={() => edit(item, group.slot)}>{@render line()}</button>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+          {#if !data.readonly && !(group.items.length === 1 && group.items[0]!.servings)}
+            {#if saving?.slot === group.slot}
+              <form onsubmit={saveRecipe}>
+                <input
+                  type="text"
+                  required
+                  maxlength={MEAL_LIBRARY_LIMITS.nameChars}
+                  aria-label={m.field_name()}
+                  placeholder={m.recipe_name_placeholder()}
+                  bind:value={saving.name}
+                />
+                <button class="button" type="submit" disabled={busy}>{m.action_save()}</button>
+                <button type="button" class="button secondary icon" aria-label={m.action_cancel()} onclick={() => (saving = null)}><X size={20} aria-hidden="true" /></button>
+              </form>
+            {:else}
+              <button type="button" class="link save" onclick={() => (saving = { slot: group.slot, name: '' })}>{m.recipe_save()}</button>
             {/if}
           {/if}
-        </section>
-      {:else}
-        <p class="muted">{m.day_empty()}</p>
-      {/each}
-    </div>
+        {/if}
+      </section>
+    {:else}
+      <p class="muted">{m.day_empty()}</p>
+    {/each}
   </div>
 
   <div class="dock">
@@ -221,6 +219,9 @@
   }
   nav strong::first-letter {
     text-transform: uppercase;
+  }
+  .whole {
+    grid-column: 1 / -1;
   }
   .actions {
     display: flex;
