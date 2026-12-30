@@ -46,7 +46,7 @@
     {/if}
   </div>
   {#if found.length}
-    <ul class="card">
+    <ul class="card rows">
       {#each found as exercise (exercise.templateId)}
         <li>
           <a href={exerciseHref(exercise.templateId)}>
@@ -76,7 +76,7 @@
   }
   /* cada fila ya trae su aire arriba y abajo */
   ul {
-    gap: 0;
+    row-gap: 0;
     margin: 0;
     padding-block: calc(var(--sp-5) - var(--sp-3));
     list-style: none;
@@ -118,16 +118,6 @@
   @media (min-width: 900px) {
     .find {
       grid-template-columns: 1fr 1fr;
-    }
-  }
-  /* dos columnas que caen donde las de la semana: el hueco entre ellas es el de dos tarjetas y sus márgenes */
-  @media (min-width: 1100px) {
-    ul {
-      grid-template-columns: 1fr 1fr;
-      column-gap: calc(var(--sp-4) + 2 * var(--sp-5));
-    }
-    li:nth-child(2) {
-      border-top: 0;
     }
   }
 </style>

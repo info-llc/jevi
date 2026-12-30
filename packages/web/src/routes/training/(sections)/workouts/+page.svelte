@@ -113,9 +113,6 @@
   .button {
     white-space: nowrap;
   }
-  .dashboard {
-    align-items: start;
-  }
   h2::first-letter {
     text-transform: uppercase;
   }

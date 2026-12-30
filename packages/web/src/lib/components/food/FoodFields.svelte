@@ -34,14 +34,21 @@
   let { draft = $bindable() }: { draft: FoodDraft } = $props();
 </script>
 
-<label><span>{m.field_name()}</span><input type="text" required bind:value={draft.name} /></label>
-<label><span>{m.userfood_brand()}</span><input type="text" bind:value={draft.brand} /></label>
-<label><span>{m.barcode_typed()}</span><input type="text" inputmode="numeric" bind:value={draft.ean} /></label>
-<label><span>{m.userfood_serving()}</span><input type="text" inputmode="decimal" bind:value={draft.serving} /></label>
+<div class="fields">
+  <label><span>{m.field_name()}</span><input type="text" required bind:value={draft.name} /></label>
+  <label><span>{m.userfood_brand()}</span><input type="text" bind:value={draft.brand} /></label>
+  <label><span>{m.barcode_typed()}</span><input type="text" inputmode="numeric" bind:value={draft.ean} /></label>
+  <label><span>{m.userfood_serving()}</span><input type="text" inputmode="decimal" bind:value={draft.serving} /></label>
+</div>
 <p class="muted">{m.userfood_per100()}</p>
 <NutrientFields bind:draft={draft.nutrients} />
 
 <style>
+  .fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: var(--sp-4) var(--sp-3);
+  }
   label {
     display: grid;
     gap: var(--sp-1);

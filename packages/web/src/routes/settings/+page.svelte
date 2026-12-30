@@ -27,40 +27,46 @@
   }
 </script>
 
-<section class="card">
-  <h2>{m.settings_account()}</h2>
-  <dl>
-    <div><dt class="muted">{m.settings_name()}</dt><dd>{data.user?.name ?? '—'}</dd></div>
-    <div><dt class="muted">{m.settings_email()}</dt><dd>{data.user?.email ?? '—'}</dd></div>
-  </dl>
-  {#if data.readonly}<p class="muted">{m.settings_readonly()}</p>{/if}
-</section>
+<div class="dashboard">
+  <div class="column">
+    <section class="card">
+      <h2>{m.settings_account()}</h2>
+      <dl>
+        <div><dt class="muted">{m.settings_name()}</dt><dd>{data.user?.name ?? '—'}</dd></div>
+        <div><dt class="muted">{m.settings_email()}</dt><dd>{data.user?.email ?? '—'}</dd></div>
+      </dl>
+      {#if data.readonly}<p class="muted">{m.settings_readonly()}</p>{/if}
+    </section>
 
-<section class="card">
-  <h2>{m.settings_language()}</h2>
-  <LanguageSwitcher locale={getLocale()} {locales} onswitch={switchLanguage} />
-</section>
+    <section class="card">
+      <h2>{m.settings_language()}</h2>
+      <LanguageSwitcher locale={getLocale()} {locales} onswitch={switchLanguage} />
+    </section>
 
-<section class="card">
-  <h2>{m.account_data_title()}</h2>
-  <p class="muted">{m.account_export_body()}</p>
-  <ExportButton label={m.account_export()} readonly={data.readonly} />
-</section>
+    <section class="card">
+      <h2>{m.account_data_title()}</h2>
+      <p class="muted">{m.account_export_body()}</p>
+      <ExportButton label={m.account_export()} readonly={data.readonly} />
+    </section>
+  </div>
 
-<section class="card">
-  <h2>{m.settings_legal()}</h2>
-  <nav class="links">
-    <a href={TERMS_PATH}>{m.legal_terms_link()}</a>
-    <a href={PRIVACY_PATH}>{m.legal_privacy_link()}</a>
-    <a href={LEGAL_NOTICE_PATH}>{m.legal_notice_link()}</a>
-    <a href={LICENCES_PATH}>{m.legal_licences_link()}</a>
-  </nav>
-</section>
+  <div class="column">
+    <section class="card">
+      <h2>{m.settings_legal()}</h2>
+      <nav class="links">
+        <a href={TERMS_PATH}>{m.legal_terms_link()}</a>
+        <a href={PRIVACY_PATH}>{m.legal_privacy_link()}</a>
+        <a href={LEGAL_NOTICE_PATH}>{m.legal_notice_link()}</a>
+        <a href={LICENCES_PATH}>{m.legal_licences_link()}</a>
+      </nav>
+    </section>
 
-<button type="button" class="button secondary" onclick={logout} disabled={busy}>{m.settings_logout()}</button>
-{#if failed}<p class="error" role="alert">{m.error_generic()}</p>{/if}
+    <button type="button" class="button secondary" onclick={logout} disabled={busy}>{m.settings_logout()}</button>
+    {#if failed}<p class="error" role="alert">{m.error_generic()}</p>{/if}
 
-<DeleteAccount readonly={data.readonly} />
+    <DeleteAccount readonly={data.readonly} />
+  </div>
+</div>
 
 <style>
   dl {

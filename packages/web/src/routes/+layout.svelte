@@ -107,6 +107,7 @@
     cursor: pointer;
   }
   .app .view {
+    width: 100%;
     padding-top: var(--sp-4);
   }
   /* escritorio: la navegación pasa a un raíl a la izquierda, con la marca */
