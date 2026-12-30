@@ -69,6 +69,18 @@ test('cada bundle lleva su esquema y la versión del motor, y su hash verifica',
   assert.equal(verifyHash({ ...week, fields: { ...week.fields, intake: null } }), false, 'cualquier cambio rompe el hash');
 });
 
+test('una semana solo lista los récords hechos o resueltos en ella: uno retenido no se repite en las siguientes', () => {
+  const weeks = Array.from({ length: WEEKS }, (_, i) => addDays(START, i * 7)).map((from) => ({ from, to: addDays(from, 6), fields: buildWeekBundle(history, OPTIONS, from).fields }));
+  const held = weeks.flatMap(({ from, to, fields }) => {
+    const prs = fields.prs.map((f) => f.value);
+    assert.ok(prs.every((pr) => [pr.date, pr.resolvedOn].some((date) => date !== null && date >= from && date <= to)), from);
+    const own = prs.filter((pr) => pr.status === 'held');
+    assert.equal(fields.quality?.value.heldPrs ?? 0, own.length, from);
+    return own;
+  });
+  assert.ok(held.length > 0, 'el de su semana sí sale');
+});
+
 test('ids estables: únicos en cada bundle, iguales entre construcciones e independientes del orden de las entradas', () => {
   const reversed: History = {
     ...history,
