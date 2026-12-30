@@ -1,6 +1,6 @@
 {
   "schema": "workout_bundle/1",
-  "metricsVersion": "metrics/4",
+  "metricsVersion": "metrics/5",
   "asOf": "2026-11-29",
   "fields": {
     "workout": {
@@ -437,5 +437,5 @@
     ]
   },
   "hevy_derived": true,
-  "hash": "82ca0c0e6c9cab00638091188171431b30e8854cfa6c54055bf6b73a183ca5d7"
+  "hash": "131b8b6ed6252cbb84f40088c0c89a9499e1b807d0685ad0ea48cd0d82c1f8b5"
 }

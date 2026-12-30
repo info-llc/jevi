@@ -169,10 +169,9 @@ export function buildWeekBundle(history: History, { asOf, goal }: BuildOptions, 
     : null;
   const volume = volumeFields(ctx, weekStart, cutoff);
   const exercises = exerciseFields(ctx, weekStart, cutoff);
-  const prs = [...ctx.records.values()]
-    .flat()
-    .filter((pr) => inRange(pr.date, weekStart, cutoff) || (pr.resolvedOn !== null && inRange(pr.resolvedOn, weekStart, cutoff)) || pr.status === 'held')
-    .map((pr) => field(`pr.${pr.templateId}.${pr.date}`, pr.hevy_derived, recordValue(pr)));
+  // los hechos o resueltos en la semana: uno retenido de antes no es noticia en las siguientes
+  const weekRecords = [...ctx.records.values()].flat().filter((pr) => inRange(pr.date, weekStart, cutoff) || (pr.resolvedOn !== null && inRange(pr.resolvedOn, weekStart, cutoff)));
+  const prs = weekRecords.map((pr) => field(`pr.${pr.templateId}.${pr.date}`, pr.hevy_derived, recordValue(pr)));
   const events = exerciseAdvice(history, cutoff, ctx.groups);
   const advice = events.map(({ hevy_derived, ...value }) => field(`advice.${value.templateId}`, hevy_derived, value));
   const insights = trainingInsights(ctx.exposures, events, cutoff).map(({ hevy_derived, ...value }) => field(['insight', value.kind, ...('muscle' in value ? [value.muscle] : [])].join('.'), hevy_derived, value));
@@ -180,7 +179,6 @@ export function buildWeekBundle(history: History, { asOf, goal }: BuildOptions, 
   const deloadField = anyTraining
     ? field('deload', trainingHevy, { ...load, sets: round(load.sets, DIGITS.sets), baselineSets: roundOrNull(load.baselineSets, DIGITS.sets), ratio: roundOrNull(load.ratio, DIGITS.ratio) })
     : null;
-  const weekRecords = [...ctx.records.values()].flat().filter((pr) => (pr.resolvedOn !== null && inRange(pr.resolvedOn, weekStart, cutoff)) || pr.status === 'held');
   const quality = weekExposures.length ? field('quality', weekExposures.some((e) => e.hevy_derived) || weekRecords.some((pr) => pr.hevy_derived), dataQuality(weekExposures, weekRecords)) : null;
 
   // anclas
