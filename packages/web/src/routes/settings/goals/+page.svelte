@@ -17,10 +17,16 @@
 </script>
 
 {#if data.goal && data.profile}
-  {#key data.goal.goal}<GoalForm goal={data.goal.goal} kg={data.kg} submitLabel={m.action_save()} readonly={data.readonly} onSaved={reload} />{/key}
-  <TargetsForm targets={data.goal.targets} computed={data.computed} readonly={data.readonly} />
-  <WellbeingNotice />
-  <ProfileForm profile={data.profile} submitLabel={m.action_save()} readonly={data.readonly} onSaved={reload} />
+  <div class="dashboard">
+    <div class="column">
+      {#key data.goal.goal}<GoalForm goal={data.goal.goal} kg={data.kg} submitLabel={m.action_save()} readonly={data.readonly} onSaved={reload} />{/key}
+      <TargetsForm targets={data.goal.targets} computed={data.computed} readonly={data.readonly} />
+    </div>
+    <div class="column">
+      <WellbeingNotice />
+      <ProfileForm profile={data.profile} submitLabel={m.action_save()} readonly={data.readonly} onSaved={reload} />
+    </div>
+  </div>
 {:else}
   <HealthConsent readonly={data.readonly} />
 {/if}

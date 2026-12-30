@@ -9,7 +9,9 @@
   let { data }: PageProps = $props();
 </script>
 
-<HevyLink status={data.hevy} readonly={data.readonly} />
-<HealthConsent given={data.hevy?.healthConsent ?? false} readonly={data.readonly} />
+<div class="dashboard">
+  <div class="column"><HevyLink status={data.hevy} readonly={data.readonly} /></div>
+  <div class="column"><HealthConsent given={data.hevy?.healthConsent ?? false} readonly={data.readonly} /></div>
+</div>
 
 <p class="muted">{m.app_tagline()}</p>

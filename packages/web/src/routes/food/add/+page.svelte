@@ -294,35 +294,39 @@
     <button type="button" class="suggestion" onclick={() => open('estimate')}><Sparkles size={20} aria-hidden="true" /><strong>{m.estimate_title()}</strong></button>
   {/if}
 
-  {#if quick.length}
-    <section class="card list">
-      <div class="card-head">
-        <h2>{m.recipes_title()}</h2>
-        <button type="button" class="link" onclick={() => open('recipes')}>{m.recipes_all()}</button>
-      </div>
-      <RecipeRows recipes={quick} date={data.date} {slot} onLogged={register} onOpen={showRecipe} />
-    </section>
+  {#if quick.length || found?.hits.length}
+    <div class="dashboard">
+      {#if quick.length}
+        <section class="card list">
+          <div class="card-head">
+            <h2>{m.recipes_title()}</h2>
+            <button type="button" class="link" onclick={() => open('recipes')}>{m.recipes_all()}</button>
+          </div>
+          <RecipeRows recipes={quick} date={data.date} {slot} onLogged={register} onOpen={showRecipe} />
+        </section>
+      {/if}
+      {#if found?.hits.length}
+        <section class="card list" class:whole={!quick.length}>
+          <h2>{found.query ? m.food_results() : m.food_recent()}</h2>
+          <ul class:rows={!quick.length}>
+            {#each found.hits as hit (hit.ref)}
+              {@const last = hit.last}
+              <FoodRow
+                name={hit.name}
+                brand={hit.brand}
+                detail={describe(hit)}
+                {busy}
+                added={justAdded === hit.ref}
+                onOpen={() => show(hit)}
+                onAdd={last ? () => repeat(hit, last) : undefined}
+              />
+            {/each}
+          </ul>
+        </section>
+      {/if}
+    </div>
   {/if}
-
-  {#if found?.hits.length}
-    <section class="card list">
-      <h2>{found.query ? m.food_results() : m.food_recent()}</h2>
-      <ul>
-        {#each found.hits as hit (hit.ref)}
-          {@const last = hit.last}
-          <FoodRow
-            name={hit.name}
-            brand={hit.brand}
-            detail={describe(hit)}
-            {busy}
-            added={justAdded === hit.ref}
-            onOpen={() => show(hit)}
-            onAdd={last ? () => repeat(hit, last) : undefined}
-          />
-        {/each}
-      </ul>
-    </section>
-  {:else if found?.query && !ean && !readsAsMeal(found.query)}
+  {#if found?.query && !found.hits.length && !ean && !readsAsMeal(found.query)}
     <p class="muted">{m.food_no_results()}</p>
   {/if}
 
@@ -444,6 +448,9 @@
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+  .whole {
+    grid-column: 1 / -1;
   }
   .others {
     display: flex;

@@ -27,7 +27,6 @@
   --sp-5: 20px;
   --sp-6: 24px;
   --content-w: 720px;
-  --content-wide: 1080px;
   --rail-w: 220px;
   --tabbar-h: 60px;
   --touch: 44px;
@@ -115,6 +114,7 @@ a {
   outline-offset: 2px;
 }
 
+/* suelta, una columna de lectura; dentro de la app (.app, en +layout) ocupa todo el ancho */
 .view {
   display: grid;
   align-content: start;
@@ -122,11 +122,6 @@ a {
   width: min(100%, var(--content-w));
   justify-self: center;
   padding: max(var(--sp-4), var(--safe-top)) max(var(--sp-4), var(--safe-right)) var(--sp-6) max(var(--sp-4), var(--safe-left));
-}
-
-/* una página en dos columnas pide más ancho que las de lectura; con .wide en su cabecera, lo tiene en todos sus estados */
-.view:has(> .dashboard, > .wide) {
-  width: min(100%, var(--content-wide));
 }
 
 .dashboard,
@@ -349,7 +344,20 @@ textarea {
     --bottom-chrome: var(--safe-bottom);
   }
   .dashboard {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}
+
+/* las filas de una tarjeta a todo el ancho, en dos columnas que caen donde las de .dashboard: el hueco entre ellas es el de
+   dos tarjetas y sus márgenes */
+@media (min-width: 1100px) {
+  .rows {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: calc(var(--sp-4) + 2 * var(--sp-5));
+  }
+  .rows > li:nth-child(2) {
+    border-top: 0;
   }
 }
 

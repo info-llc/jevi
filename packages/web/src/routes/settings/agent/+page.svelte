@@ -7,5 +7,7 @@
   let { data }: PageProps = $props();
 </script>
 
-<AiConsent given={data.agent?.aiConsent ?? false} readonly={data.readonly} />
-<AgentPairing agent={data.agent} readonly={data.readonly} />
+<div class="dashboard">
+  <div class="column"><AiConsent given={data.agent?.aiConsent ?? false} readonly={data.readonly} /></div>
+  <div class="column"><AgentPairing agent={data.agent} readonly={data.readonly} /></div>
+</div>

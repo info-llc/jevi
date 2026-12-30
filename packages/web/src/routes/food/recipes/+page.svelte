@@ -63,24 +63,28 @@
 
   {#if failed}<p class="error" role="alert">{m.error_generic()}</p>{/if}
 
-  {#each recipes as recipe (recipe.id)}
-    <section class="card">
-      <h2>{recipe.name}</h2>
-      <p>
-        <strong>{perServing(recipe)}</strong>
-        <span class="muted">· {m.recipe_servings_value({ servings: decimal(recipe.servings) })}</span>
-      </p>
-      <p class="muted small">{recipe.items.map((item) => (item.grams === null ? item.name : `${item.name} (${gramsLabel(item.grams)})`)).join(', ')}</p>
-      {#if !data.readonly && !editing}
-        <div class="actions">
-          <button type="button" class="link" onclick={() => (editing = recipe)}>{m.recipe_edit()}</button>
-          <button type="button" class="link" disabled={busy} onclick={() => remove(recipe)}>{m.action_delete()}</button>
-        </div>
-      {/if}
-    </section>
+  {#if recipes.length}
+    <div class="dashboard">
+      {#each recipes as recipe (recipe.id)}
+        <section class="card">
+          <h2>{recipe.name}</h2>
+          <p>
+            <strong>{perServing(recipe)}</strong>
+            <span class="muted">· {m.recipe_servings_value({ servings: decimal(recipe.servings) })}</span>
+          </p>
+          <p class="muted small">{recipe.items.map((item) => (item.grams === null ? item.name : `${item.name} (${gramsLabel(item.grams)})`)).join(', ')}</p>
+          {#if !data.readonly && !editing}
+            <div class="actions">
+              <button type="button" class="link" onclick={() => (editing = recipe)}>{m.recipe_edit()}</button>
+              <button type="button" class="link" disabled={busy} onclick={() => remove(recipe)}>{m.action_delete()}</button>
+            </div>
+          {/if}
+        </section>
+      {/each}
+    </div>
   {:else}
     <p class="muted">{m.recipes_empty()}</p>
-  {/each}
+  {/if}
 {:else}
   <p>{m.health_consent_needed()}</p>
   <HealthConsent readonly={data.readonly} />

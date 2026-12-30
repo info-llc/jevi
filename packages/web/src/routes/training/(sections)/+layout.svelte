@@ -15,7 +15,7 @@
   ];
 </script>
 
-<h1 class="wide">{m.tab_training()}</h1>
+<h1>{m.tab_training()}</h1>
 
 {#if data.hevy?.connection || data.demo}
   <Tabs tabs={SECTIONS} label={m.training_nav_label()} />
