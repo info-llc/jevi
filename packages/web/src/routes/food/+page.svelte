@@ -111,7 +111,7 @@
   </nav>
 
   <div class="dashboard">
-    <div class="column">
+    <div class="column whole">
       <section class="card">
         <div class="card-head">
           <h2>{m.today_energy_title()}</h2>
@@ -132,37 +132,35 @@
       {#if data.estimates?.length}<MealEstimates estimates={data.estimates} readonly={data.readonly} onSaved={() => (saveNotice = m.estimate_saved())} />{/if}
     </div>
 
-    <div class="column">
-      {#each slots as group (group.slot)}
-        <section class="card meal">
-          <div class="card-head">
-            <h2>{SLOT_LABELS[group.slot]()}</h2>
-            {#if group.items.length}<p class="sum"><strong class="num">{integer(group.totals.kcal)}</strong> <span class="muted small">kcal</span></p>{/if}
-            {#if !data.readonly}
-              <a class="button secondary icon add" href={addFoodHref(day.date, group.slot)} aria-label={m.food_add_in({ meal: SLOT_LABELS[group.slot]() })}><Plus size={20} aria-hidden="true" /></a>
-            {/if}
-          </div>
-          {#if group.items.length}
-            <p class="muted small">{macros(group.totals)}</p>
-            <ul>
-              {#each group.rows as entry (entry.plate ? `plate:${entry.plate.id}` : entry.item.id)}
-                <li>
-                  {#if entry.plate}
-                    {@const { plate } = entry}
-                    {@render row(plate.name!, plate.items.map(({ name }) => name).join(NAME_SEPARATOR), sumNutrients(plate.items.map(({ nutrients }) => nutrients)).kcal, () => (editingPlate = plate))}
-                  {:else}
-                    {@const { item } = entry}
-                    {@render row(item.name, describe(item), item.nutrients.kcal, () => edit(item, group.slot))}
-                  {/if}
-                </li>
-              {/each}
-            </ul>
+    {#each slots as group (group.slot)}
+      <section class="card meal">
+        <div class="card-head">
+          <h2>{SLOT_LABELS[group.slot]()}</h2>
+          {#if group.items.length}<p class="sum"><strong class="num">{integer(group.totals.kcal)}</strong> <span class="muted small">kcal</span></p>{/if}
+          {#if !data.readonly}
+            <a class="button secondary icon add" href={addFoodHref(day.date, group.slot)} aria-label={m.food_add_in({ meal: SLOT_LABELS[group.slot]() })}><Plus size={20} aria-hidden="true" /></a>
           {/if}
-        </section>
-      {:else}
-        <p class="muted">{m.day_empty()}</p>
-      {/each}
-    </div>
+        </div>
+        {#if group.items.length}
+          <p class="muted small">{macros(group.totals)}</p>
+          <ul>
+            {#each group.rows as entry (entry.plate ? `plate:${entry.plate.id}` : entry.item.id)}
+              <li>
+                {#if entry.plate}
+                  {@const { plate } = entry}
+                  {@render row(plate.name!, plate.items.map(({ name }) => name).join(NAME_SEPARATOR), sumNutrients(plate.items.map(({ nutrients }) => nutrients)).kcal, () => (editingPlate = plate))}
+                {:else}
+                  {@const { item } = entry}
+                  {@render row(item.name, describe(item), item.nutrients.kcal, () => edit(item, group.slot))}
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </section>
+    {:else}
+      <p class="muted">{m.day_empty()}</p>
+    {/each}
   </div>
 
   <div class="dock">
@@ -203,6 +201,9 @@
   }
   nav strong::first-letter {
     text-transform: uppercase;
+  }
+  .whole {
+    grid-column: 1 / -1;
   }
   .actions {
     display: flex;
