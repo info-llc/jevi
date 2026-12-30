@@ -1,5 +1,6 @@
-// estimar comidas con el agente del titular (/api/meal-estimates): las del día (estimando, propuestas, caducadas),
-// pedir una por texto, dictado o foto para registrarla o guardarla (receta o alimentos), confirmar lo que se
+// estimar comidas con el agente del titular (/api/meal-estimates): las del día (estimando, propuestas, caducadas) o,
+// con ?goal=ingredients, las de la receta que edita; pedir una por texto, dictado o foto para registrarla, guardarla
+// (receta o alimentos) o añadirla a la receta, confirmar lo que se
 // queda o descartarla. todo bajo el consentimiento de salud; pedir, además, bajo el de ia y con un runner confirmado. la foto
 // llega en multipart con su propio tope de cuerpo, tras la sesión (el de 1 MiB de /api la exime), y antes de leerlo
 // se miran lo barato (runner y consentimiento) y el tope de subidas del titular
@@ -10,6 +11,7 @@ import {
   AGENT_ERRORS,
   DEFAULT_LOCALE,
   DEFAULT_TIMEZONE,
+  INGREDIENTS_GOAL,
   MAX_NEW_FOODS,
   MEAL_ESTIMATE_GOALS,
   MEAL_INPUT_MAX_CHARS,
@@ -17,12 +19,12 @@ import {
   MEAL_SLOTS,
   MEAL_TEXT_INPUT_KINDS,
   type AgentError,
-  type DayLogResponse,
+  type MealEstimateConfirmed,
   type MealEstimatesResponse,
   type MealEstimateView,
 } from '@jevi/contracts';
 import { dayLogView } from '../services/meals.js';
-import { agentReady, confirmMealEstimateItems, discardMealEstimate, listDayEstimates, requestMealEstimate } from '../services/agent/meal-estimates.js';
+import { agentReady, confirmMealEstimateItems, discardMealEstimate, listEstimates, requestMealEstimate } from '../services/agent/meal-estimates.js';
 import { WindowLimiter } from '../rate-limit.js';
 import { gramsSchema, idSchema, libraryGrams, libraryName, localDateSchema, servingsSchema, userFoodSchema } from './nutrition-schemas.js';
 import { AGENT_ERROR_STATUS, API_ERRORS, HTTP_STATUS, MAX_MEAL_ITEMS, MEAL_PHOTO } from '../constants.js';
@@ -90,8 +92,10 @@ const estimates = new Hono<AppEnv>();
 estimates.use('*', requireHealthConsent);
 
 estimates.get('/', (c) => {
+  const list = (date: string | null) => c.json<MealEstimatesResponse>({ estimates: listEstimates(c.get('user').id, date) });
+  if (c.req.query('goal') === INGREDIENTS_GOAL) return list(null);
   const date = localDateSchema.safeParse(c.req.query('date'));
-  return date.success ? c.json<MealEstimatesResponse>({ estimates: listDayEstimates(c.get('user').id, date.data) }) : invalid(c);
+  return date.success ? list(date.data) : invalid(c);
 });
 
 estimates.post('/', async (c) => {
@@ -122,7 +126,7 @@ estimates.post('/:id/confirm', async (c) => {
     const [error, code] = CONFIRM_ERRORS[result.error];
     return c.json({ error }, code);
   }
-  return c.json<DayLogResponse>(dayLogView(user.id, result.localDate), HTTP_STATUS.created);
+  return c.json<MealEstimateConfirmed>({ ...dayLogView(user.id, result.localDate), ingredients: result.ingredients }, HTTP_STATUS.created);
 });
 
 estimates.post('/:id/discard', (c) => {

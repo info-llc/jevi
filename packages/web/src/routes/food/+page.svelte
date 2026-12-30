@@ -1,30 +1,30 @@
 <script lang="ts">
   // /food: el día con navegación por fechas, lo que queda para los objetivos, las estimaciones de ia por revisar y sus
-  // cuatro comidas, cada una con su + (abre el alta en ella), sus líneas (tocar una la corrige) y guardarla como
-  // receta para repetirla; el titular declara el día completo o parcial. sin consentimiento de salud, el que lo pide
+  // cuatro comidas, cada una con su + (abre el alta en ella) y sus líneas (tocar una la corrige), los ingredientes de
+  // un plato juntos en una; el titular declara el día completo o parcial. sin consentimiento de salud, el que lo pide
   import { goto, invalidate } from '$app/navigation';
   import CalendarCheck from '@lucide/svelte/icons/calendar-check';
   import ChefHat from '@lucide/svelte/icons/chef-hat';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Plus from '@lucide/svelte/icons/plus';
-  import X from '@lucide/svelte/icons/x';
   import {
     addDays,
-    MEAL_LIBRARY_LIMITS,
     MEAL_SLOTS,
     sumNutrients,
     type DayCompleteness,
+    type DayMeal,
     type FoodDetail,
     type MealItemView,
     type MealSlot,
   } from '@jevi/contracts';
   import { m } from '$lib/paraglide/messages';
-  import { api, apiErrorCode } from '$lib/api';
+  import { api } from '$lib/api';
   import { getLocale } from '$lib/i18n';
   import { addFoodHref, DAY_DEPENDENCY, RECIPES_PATH, SETUP_PATH } from '$lib/paths';
-  import { dayHref, foodErrorText, grams as gramsLabel, integer, kcal, servingsText, SLOT_LABELS, STATUS_LABELS, today } from '$lib/nutrition';
+  import { dayHref, grams as gramsLabel, integer, kcal, servingsText, SLOT_LABELS, STATUS_LABELS, today } from '$lib/nutrition';
   import EditItem from '$lib/components/food/EditItem.svelte';
+  import EditPlate from '$lib/components/food/EditPlate.svelte';
   import MealEstimates from '$lib/components/food/MealEstimates.svelte';
   import FuelSummary from '$lib/components/FuelSummary.svelte';
   import HealthConsent from '$lib/components/HealthConsent.svelte';
@@ -33,21 +33,27 @@
   let { data }: PageProps = $props();
 
   const SEPARATOR = ' · ';
+  const NAME_SEPARATOR = ', ';
   const dayFormat = new Intl.DateTimeFormat(getLocale(), { weekday: 'short', day: 'numeric', month: 'long', timeZone: 'UTC' });
 
   let editing = $state.raw<{ item: MealItemView; slot: MealSlot; food: FoodDetail | null } | null>(null);
+  let editingPlate = $state.raw<DayMeal | null>(null);
   let busy = $state(false);
   let failure = $state<string | null>(null);
-  let saving = $state<{ slot: MealSlot; name: string } | null>(null);
   let saveNotice = $state<string | null>(null);
+
+  // un plato es una línea; con un solo ingrediente, ese alimento
+  type Row = { plate: DayMeal; item: null } | { plate: null; item: MealItemView };
+  const rowsOf = (meal: DayMeal): Row[] => (meal.name && meal.items.length > 1 ? [{ plate: meal, item: null }] : meal.items.map((item) => ({ plate: null, item })));
 
   const day = $derived(data.day);
   const isToday = $derived(day?.date === today());
   // en solo lectura, solo las que tienen algo
   const slots = $derived(
     MEAL_SLOTS.map((slot) => {
-      const items = (day?.meals ?? []).filter((meal) => meal.slot === slot).flatMap((meal) => meal.items);
-      return { slot, items, totals: sumNutrients(items.map((item) => item.nutrients)) };
+      const meals = (day?.meals ?? []).filter((meal) => meal.slot === slot);
+      const items = meals.flatMap((meal) => meal.items);
+      return { slot, items, rows: meals.flatMap(rowsOf), totals: sumNutrients(items.map((item) => item.nutrients)) };
     }).filter((group) => group.items.length || !data.readonly),
   );
   const macros = ({ protein, carbs, fat }: { protein: number; carbs: number; fat: number }): string =>
@@ -75,30 +81,21 @@
       busy = false;
     }
   }
-
-  async function saveRecipe(event: SubmitEvent) {
-    event.preventDefault();
-    const name = saving?.name.trim();
-    if (!saving || !name || !day) return;
-    busy = true;
-    saveNotice = null;
-    try {
-      await api.createRecipe({ name, localDate: day.date, slot: saving.slot });
-      saving = null;
-      saveNotice = m.recipe_saved();
-    } catch (err) {
-      saveNotice = foodErrorText(apiErrorCode(err));
-      if (!saveNotice) {
-        console.error('[food] guardar receta fallido:', err);
-        failure = m.error_generic();
-      }
-    } finally {
-      busy = false;
-    }
-  }
 </script>
 
 <svelte:head><title>{m.tab_food()} · {m.app_name()}</title></svelte:head>
+
+{#snippet row(name: string, detail: string, energy: number, onOpen: () => void)}
+  {#snippet line()}
+    <span class="what"><span>{name}</span><span class="muted small">{detail}</span></span>
+    <span class="num">{integer(energy)}</span>
+  {/snippet}
+  {#if data.readonly}
+    <div class="line">{@render line()}</div>
+  {:else}
+    <button type="button" class="line" onclick={onOpen}>{@render line()}</button>
+  {/if}
+{/snippet}
 
 <header>
   <h1>{m.tab_food()}</h1>
@@ -148,38 +145,18 @@
           {#if group.items.length}
             <p class="muted small">{macros(group.totals)}</p>
             <ul>
-              {#each group.items as item (item.id)}
+              {#each group.rows as entry (entry.plate ? `plate:${entry.plate.id}` : entry.item.id)}
                 <li>
-                  {#snippet line()}
-                    <span class="what"><span>{item.name}</span><span class="muted small">{describe(item)}</span></span>
-                    <span class="num">{integer(item.nutrients.kcal)}</span>
-                  {/snippet}
-                  {#if data.readonly}
-                    <div class="line">{@render line()}</div>
+                  {#if entry.plate}
+                    {@const { plate } = entry}
+                    {@render row(plate.name!, plate.items.map(({ name }) => name).join(NAME_SEPARATOR), sumNutrients(plate.items.map(({ nutrients }) => nutrients)).kcal, () => (editingPlate = plate))}
                   {:else}
-                    <button type="button" class="line" onclick={() => edit(item, group.slot)}>{@render line()}</button>
+                    {@const { item } = entry}
+                    {@render row(item.name, describe(item), item.nutrients.kcal, () => edit(item, group.slot))}
                   {/if}
                 </li>
               {/each}
             </ul>
-            {#if !data.readonly && !(group.items.length === 1 && group.items[0]!.servings)}
-              {#if saving?.slot === group.slot}
-                <form onsubmit={saveRecipe}>
-                  <input
-                    type="text"
-                    required
-                    maxlength={MEAL_LIBRARY_LIMITS.nameChars}
-                    aria-label={m.field_name()}
-                    placeholder={m.recipe_name_placeholder()}
-                    bind:value={saving.name}
-                  />
-                  <button class="button" type="submit" disabled={busy}>{m.action_save()}</button>
-                  <button type="button" class="button secondary icon" aria-label={m.action_cancel()} onclick={() => (saving = null)}><X size={20} aria-hidden="true" /></button>
-                </form>
-              {:else}
-                <button type="button" class="link save" onclick={() => (saving = { slot: group.slot, name: '' })}>{m.recipe_save()}</button>
-              {/if}
-            {/if}
           {/if}
         </section>
       {:else}
@@ -196,6 +173,11 @@
   {#if editing}
     {#key editing}
       <EditItem {...editing} onClose={() => (editing = null)} onChanged={() => void invalidate(DAY_DEPENDENCY)} />
+    {/key}
+  {/if}
+  {#if editingPlate}
+    {#key editingPlate}
+      <EditPlate plate={editingPlate} onClose={() => (editingPlate = null)} onChanged={() => void invalidate(DAY_DEPENDENCY)} />
     {/key}
   {/if}
 {:else}
@@ -284,13 +266,5 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  form {
-    display: flex;
-    gap: var(--sp-2);
-  }
-  /* el mismo alto que el formulario que abre */
-  .save {
-    min-height: var(--touch);
   }
 </style>

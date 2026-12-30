@@ -1,13 +1,13 @@
 // registro del día (/api/days/:fecha, /api/meals, /api/meal-items/:id): el día con sus comidas, totales y estado, la
 // completitud declarada, registrar una comida, partir el texto de una comida en líneas (sin registrar, con un tope
-// por titular) y corregir, borrar o, si es de una receta, partir en sus ingredientes una línea. el texto va en el cuerpo de un post: nunca en el path ni en un log
+// por titular), corregir o borrar un plato entero, y corregir, borrar o, si es de una receta, partir en sus ingredientes una línea. el texto va en el cuerpo de un post: nunca en el path ni en un log
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { DAY_COMPLETENESS, DEFAULT_LOCALE, DEFAULT_TIMEZONE, type DayLogResponse, type MealItemView, type MealTextResponse } from '@jevi/contracts';
-import { deleteMealItem, setDayCompleteness, TooMuchEnergyError, updateMealItem } from '../queries/meals.js';
+import { deleteMeal, deleteMealItem, setDayCompleteness, TooMuchEnergyError, updateMealItem, updatePlate } from '../queries/meals.js';
 import { parseMealTextLines } from '../services/meal-text.js';
 import { dayLogView, logMeal, mealItemView, splitMealItem } from '../services/meals.js';
-import { idSchema, localDateSchema, mealItemPatchSchema, mealSchema, mealTextSchema } from './nutrition-schemas.js';
+import { idSchema, localDateSchema, mealItemPatchSchema, mealSchema, mealTextSchema, plateSchema } from './nutrition-schemas.js';
 import { WindowLimiter } from '../rate-limit.js';
 import { API_ERRORS, HTTP_STATUS, MEAL_TEXT_LIMIT } from '../constants.js';
 import { requireHealthConsent } from './guards.js';
@@ -53,6 +53,24 @@ meals.post('/meals/parse', async (c) => {
   const body = mealTextSchema.safeParse(await c.req.json().catch(() => null));
   if (!body.success) return invalid(c);
   return c.json<MealTextResponse>({ lines: parseMealTextLines(user.id, body.data.text, user.locale ?? DEFAULT_LOCALE) });
+});
+
+meals.put('/meals/:id', async (c) => {
+  const id = idSchema.safeParse(c.req.param('id'));
+  const body = plateSchema.safeParse(await c.req.json().catch(() => null));
+  if (!id.success || !body.success) return invalid(c);
+  try {
+    return updatePlate(c.get('user').id, id.data, body.data) ? c.body(null, HTTP_STATUS.noContent) : notFound(c);
+  } catch (err) {
+    if (err instanceof TooMuchEnergyError) return c.json({ error: API_ERRORS.tooMuchEnergy }, HTTP_STATUS.unprocessable);
+    throw err;
+  }
+});
+
+meals.delete('/meals/:id', (c) => {
+  const id = idSchema.safeParse(c.req.param('id'));
+  if (!id.success) return invalid(c);
+  return deleteMeal(c.get('user').id, id.data) ? c.body(null, HTTP_STATUS.noContent) : notFound(c);
 });
 
 meals.patch('/meal-items/:id', async (c) => {

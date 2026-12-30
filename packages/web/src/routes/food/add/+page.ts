@@ -1,7 +1,8 @@
 // el alta de comida en un día y una comida (?date= y ?slot=; por defecto hoy y la que toca a esta hora) con las recetas;
 // con ?goal=, abierta para describir algo a la ia. en solo lectura o sin consentimiento de salud, al día: allí se pide
 import { redirect } from '@sveltejs/kit';
-import { isLocalDate, MEAL_ESTIMATE_GOALS, MEAL_SLOTS, type MealSlot } from '@jevi/contracts';
+import { isLocalDate, MEAL_SLOTS, type MealSlot } from '@jevi/contracts';
+import { DESCRIBE_GOALS } from '$lib/agent';
 import { api, ifConsented } from '$lib/api';
 import { HTTP_TEMPORARY_REDIRECT } from '$lib/constants';
 import { dayHref, defaultSlot, today } from '$lib/nutrition';
@@ -17,6 +18,6 @@ export const load: PageLoad = async ({ url, parent }) => {
   const slot = MEAL_SLOTS.find((value) => value === url.searchParams.get(SLOT_PARAM)) ?? (date === today() ? defaultSlot() : OTHER_DAY_SLOT);
   const saved = (await parent()).readonly ? null : await ifConsented(api.recipes());
   if (!saved) redirect(HTTP_TEMPORARY_REDIRECT, dayHref(date));
-  const goal = MEAL_ESTIMATE_GOALS.find((value) => value === url.searchParams.get(GOAL_PARAM)) ?? null;
+  const goal = DESCRIBE_GOALS.find((value) => value === url.searchParams.get(GOAL_PARAM)) ?? null;
   return { date, slot, goal, recipes: saved.recipes };
 };

@@ -1,8 +1,8 @@
 // estimaciones de comida por titular: lo que pidió estimar, el run de su agente y la propuesta, que no cuenta hasta
 // que la confirma. las transiciones son condicionales (de un estado abierto): una propuesta tardía no reabre una
 // estimación ya confirmada, descartada o caducada
-import { and, desc, eq, inArray, lt } from 'drizzle-orm';
-import { MEAL_ESTIMATE_OPEN, type MealEstimateGoal, type MealEstimateStatus, type MealInputKind, type MealProposal, type MealSlot } from '@jevi/contracts';
+import { and, desc, eq, inArray, lt, ne } from 'drizzle-orm';
+import { INGREDIENTS_GOAL, MEAL_ESTIMATE_OPEN, type MealEstimateGoal, type MealEstimateStatus, type MealInputKind, type MealProposal, type MealSlot } from '@jevi/contracts';
 import { getDb } from '../db/connection.js';
 import { mealEstimate, type MealEstimateRow } from '../db/schema.js';
 
@@ -53,11 +53,12 @@ export const getMealEstimateByRun = (userId: number, runId: number): MealEstimat
     .where(and(eq(mealEstimate.userId, userId), eq(mealEstimate.runId, runId)))
     .get() ?? null;
 
-export const listMealEstimates = (userId: number, localDate: string, statuses: readonly MealEstimateStatus[]): MealEstimateRow[] =>
+// las de un día o, sin él, las que añaden ingredientes a una receta (no son de ningún día)
+export const listMealEstimates = (userId: number, localDate: string | null, statuses: readonly MealEstimateStatus[]): MealEstimateRow[] =>
   getDb()
     .select()
     .from(mealEstimate)
-    .where(and(eq(mealEstimate.userId, userId), eq(mealEstimate.localDate, localDate), inArray(mealEstimate.status, [...statuses])))
+    .where(and(eq(mealEstimate.userId, userId), localDate === null ? eq(mealEstimate.goal, INGREDIENTS_GOAL) : and(eq(mealEstimate.localDate, localDate), ne(mealEstimate.goal, INGREDIENTS_GOAL)), inArray(mealEstimate.status, [...statuses])))
     .orderBy(desc(mealEstimate.id))
     .all();
 

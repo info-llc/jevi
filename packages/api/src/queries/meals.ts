@@ -1,7 +1,7 @@
 // registro de comidas por titular: comidas y sus líneas (con la foto de nutrientes), la completitud declarada de cada
 // día y lo último registrado (recientes y productos de off ya usados, para la búsqueda)
-import { and, asc, desc, eq, gt, inArray, isNotNull, max, sql } from 'drizzle-orm';
-import { CONFIRMED_MEAL, MAX_ITEM_KCAL, pickNutrients, scaleNutrients, type DayCompleteness, type FoodRef, type ItemSource, type LoggedAmount, type MealItemBasis, type MealItemPatch, type MealSlot, type Nutrients } from '@jevi/contracts';
+import { and, asc, desc, eq, gt, inArray, isNotNull, max, notInArray, sql } from 'drizzle-orm';
+import { CONFIRMED_MEAL, MAX_ITEM_KCAL, pickNutrients, scaleNutrients, type DayCompleteness, type FoodRef, type ItemSource, type LoggedAmount, type MealItemBasis, type MealItemPatch, type MealSlot, type Nutrients, type PlateUpdate } from '@jevi/contracts';
 import { getDb } from '../db/connection.js';
 import { dayLog, meal, mealItem, type MealItemRow } from '../db/schema.js';
 
@@ -20,6 +20,8 @@ export interface NewMealItem {
 export interface NewMeal {
   localDate: string;
   slot: MealSlot;
+  // el de un plato
+  name?: string | null;
   eatenAt: Date | null;
 }
 
@@ -39,13 +41,14 @@ export const createMeal = (userId: number, newMeal: NewMeal, items: readonly New
 export interface DayMealRow {
   id: number;
   slot: MealSlot;
+  name: string | null;
   items: MealItemRow[];
 }
 
 // comidas confirmadas del día con sus líneas, en el orden en que se registraron
 export function listDayMeals(userId: number, localDate: string): DayMealRow[] {
   const rows = getDb()
-    .select({ meal: { id: meal.id, slot: meal.slot }, item: mealItem })
+    .select({ meal: { id: meal.id, slot: meal.slot, name: meal.name }, item: mealItem })
     .from(meal)
     .innerJoin(mealItem, eq(mealItem.mealId, meal.id))
     .where(and(eq(meal.userId, userId), eq(mealItem.userId, userId), eq(meal.localDate, localDate), eq(meal.status, CONFIRMED_MEAL)))
@@ -53,7 +56,7 @@ export function listDayMeals(userId: number, localDate: string): DayMealRow[] {
     .all();
   const meals = new Map<number, DayMealRow>();
   rows.forEach(({ meal: m, item }) => {
-    const entry = meals.get(m.id) ?? { id: m.id, slot: m.slot, items: [] };
+    const entry = meals.get(m.id) ?? { ...m, items: [] };
     entry.items.push(item);
     meals.set(m.id, entry);
   });
@@ -122,6 +125,40 @@ export const updateMealItem = (userId: number, id: number, { grams, slot }: Meal
     dropEmptyMeal(userId, found.item.mealId, tx);
     return item;
   });
+
+// corrige un plato: su comida y sus ingredientes (los que no estén en `items` se borran). false si no es del titular, si
+// alguna línea no es suya o si se piden gramos de una que no tiene
+export const updatePlate = (userId: number, id: number, { slot, items }: PlateUpdate): boolean =>
+  getDb().transaction((tx) => {
+    const lines = tx
+      .select({ item: mealItem })
+      .from(mealItem)
+      .innerJoin(meal, eq(meal.id, mealItem.mealId))
+      .where(and(eq(mealItem.userId, userId), eq(meal.userId, userId), eq(meal.id, id)))
+      .all();
+    const rows = new Map(lines.map(({ item }) => [item.id, item]));
+    const changes = items.map((change) => {
+      const row = rows.get(change.id);
+      return row && { id: row.id, scaled: change.grams === undefined || change.grams === row.grams ? {} : scaledTo(row, change.grams) };
+    });
+    if (!changes.length || changes.some((change) => !change?.scaled)) return false;
+    changes.forEach((change) => {
+      if (Object.keys(change!.scaled!).length)
+        tx.update(mealItem)
+          .set(change!.scaled!)
+          .where(and(eq(mealItem.userId, userId), eq(mealItem.id, change!.id)))
+          .run();
+    });
+    tx.delete(mealItem)
+      .where(and(eq(mealItem.userId, userId), eq(mealItem.mealId, id), notInArray(mealItem.id, items.map((item) => item.id))))
+      .run();
+    tx.update(meal).set({ slot }).where(and(eq(meal.userId, userId), eq(meal.id, id))).run();
+    return true;
+  });
+
+// borra una comida con sus líneas
+export const deleteMeal = (userId: number, id: number): boolean =>
+  getDb().delete(meal).where(and(eq(meal.userId, userId), eq(meal.id, id))).run().changes > 0;
 
 export const getMealItem = (userId: number, id: number): MealItemRow | null =>
   getDb().select().from(mealItem).where(and(eq(mealItem.userId, userId), eq(mealItem.id, id))).get() ?? null;

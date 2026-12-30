@@ -230,6 +230,8 @@ export interface MealItemView {
 export interface DayMeal {
   id: number;
   slot: MealSlot;
+  // el de un plato: sus líneas son los ingredientes
+  name: string | null;
   items: MealItemView[];
 }
 
@@ -248,4 +250,10 @@ export interface DayCompletenessRequest {
 export interface MealItemPatch {
   grams?: number;
   slot?: MealSlot;
+}
+
+// un plato corregido: su comida y los ingredientes que se quedan (los que no estén, fuera), con sus gramos si cambian
+export interface PlateUpdate {
+  slot: MealSlot;
+  items: { id: number; grams?: number }[];
 }

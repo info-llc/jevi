@@ -1,15 +1,15 @@
 <script lang="ts">
-  // describir algo al agente del titular para registrarlo o guardarlo (comida, receta o alimento): por texto o dictado del
+  // describir algo al agente del titular para registrarlo o guardarlo (comida, receta, alimento o ingredientes de una receta): por texto o dictado del
   // teclado, o con una foto (que se re-codifica aquí a jpeg sin metadatos) y una nota opcional; su ordenador propone
-  // alimentos y gramos, y se revisan en el día antes de contar. sin ordenador o sin consentimiento de ia, cómo configurarlo
+  // alimentos y gramos, y se revisan antes de contar. sin ordenador o sin consentimiento de ia, cómo configurarlo
   import { untrack } from 'svelte';
-  import { MEAL_ESTIMATE_GOALS, MEAL_INPUT_MAX_CHARS, type AgentError, type MealEstimateGoal, type MealSlot } from '@jevi/contracts';
+  import { INGREDIENTS_GOAL, MEAL_INPUT_MAX_CHARS, type AgentError, type MealEstimateGoal, type MealSlot } from '@jevi/contracts';
   import Camera from '@lucide/svelte/icons/camera';
   import Images from '@lucide/svelte/icons/images';
   import X from '@lucide/svelte/icons/x';
   import { m } from '$lib/paraglide/messages';
   import { api, apiErrorCode } from '$lib/api';
-  import { AGENT_ERROR_TEXT, GOAL_TEXT } from '$lib/agent';
+  import { AGENT_ERROR_TEXT, DESCRIBE_GOALS, GOAL_TEXT } from '$lib/agent';
   import { PHOTO_ACCEPT, shrinkPhoto } from '$lib/runner';
   import { AGENT_SETTINGS_PATH } from '$lib/paths';
 
@@ -66,11 +66,13 @@
   <h2>{m.estimate_title()}</h2>
   {#if ready}
     <form onsubmit={request}>
-      <div class="chips" role="group" aria-label={m.estimate_goal()}>
-        {#each MEAL_ESTIMATE_GOALS as value (value)}
-          <button type="button" class="chip" aria-pressed={goal === value} onclick={() => (goal = value)}>{GOAL_TEXT[value].label()}</button>
-        {/each}
-      </div>
+      {#if opening !== INGREDIENTS_GOAL}
+        <div class="chips" role="group" aria-label={m.estimate_goal()}>
+          {#each DESCRIBE_GOALS as value (value)}
+            <button type="button" class="chip" aria-pressed={goal === value} onclick={() => (goal = value)}>{GOAL_TEXT[value].label()}</button>
+          {/each}
+        </div>
+      {/if}
       {#if preview}<img src={preview} alt={m.estimate_photo_label()} />{/if}
       <div class="photo">
         <label class="button secondary take">

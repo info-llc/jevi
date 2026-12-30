@@ -309,6 +309,8 @@ export const meal = sqliteTable(
     userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     localDate: text('local_date').notNull(),
     slot: text('slot', { enum: MEAL_SLOTS }).notNull(),
+    // el de un plato (lo pone la ia): sus líneas son los ingredientes
+    name: text('name'),
     eatenAt: integer('eaten_at', { mode: 'timestamp_ms' }),
     status: text('status', { enum: MEAL_STATUSES }).notNull().default(CONFIRMED_MEAL),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
@@ -441,7 +443,7 @@ export const mealEstimate = sqliteTable(
     userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     localDate: text('local_date').notNull(),
     slot: text('slot', { enum: MEAL_SLOTS }).notNull(),
-    // registrarla en su día o guardarla en la biblioteca (receta o alimentos)
+    // registrarla en su día, guardarla en la biblioteca (receta o alimentos) o añadirla a la receta que se edita
     goal: text('goal', { enum: MEAL_ESTIMATE_GOALS }).notNull().default('log'),
     input: text('input', { enum: MEAL_INPUT_KINDS }).notNull(),
     // lo que escribió o dictó el titular, recortado y sin caracteres de control

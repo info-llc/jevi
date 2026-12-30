@@ -6,6 +6,7 @@
 // avisos llevan valores, solo dónde y un código
 import {
   atwaterCheck,
+  BATCH_GOALS,
   ESTIMATED_ORIGIN,
   GRAMS_PER_100,
   MAX_ITEM_KCAL,
@@ -42,6 +43,7 @@ export interface ProposedItem {
   grams: MealGrams;
   basis: MealGramBasis;
   implicit?: boolean;
+  plate?: string;
 }
 
 export interface DescribedFood {
@@ -88,10 +90,10 @@ type Line = { issue: ProposalIssue } | { line: MealProposalItem; warnings: MealP
 // la ración de referencia de un alimento: la mayor de sus raciones o la del envase
 const referenceGrams = (food: LineFood): number | null => Math.max(0, ...food.portions.map((p) => p.grams), food.servingG ?? 0) || null;
 
-// los gramos de una receta son de la tanda entera: no se comparan con una ración
+// los gramos de una receta (o de lo que se le añade) son de la tanda entera: no se comparan con una ración
 function itemWarnings(i: number, food: LineFood, grams: MealGrams, goal: MealEstimateGoal): MealProposalWarning[] {
   const reference = referenceGrams(food);
-  const portions = goal !== 'recipe';
+  const portions = !BATCH_GOALS.includes(goal);
   const high = portions && (reference ? grams.est > reference * PROPOSAL_SANITY.maxPortionMultiple : grams.est > PROPOSAL_SANITY.noPortionMaxG);
   const low = portions && reference !== null && grams.est < reference * PROPOSAL_SANITY.minPortionMultiple;
   return [
@@ -136,15 +138,18 @@ function lineFood(userId: number, ref: string, foods: readonly ProposedFood[], g
   return food ? { ...food, mismatch: food.atwater.warn } : 'unknown_food';
 }
 
+// al registrar, cada línea va en un plato
+const plateOf = (item: ProposedItem, goal: MealEstimateGoal): string | null => (goal === 'log' ? oneLine(item.plate, MEAL_LIBRARY_LIMITS.nameChars) : null);
+
 function buildLine(i: number, item: ProposedItem, food: LineFood | ProposalIssueCode, goal: MealEstimateGoal): Line {
   const issue = (code: ProposalIssueCode): Line => ({ issue: { path: `items[${i}]`, code } });
   if (typeof food === 'string') return issue(food);
   const nutrients = scaleNutrients(food.per100, item.grams.est / GRAMS_PER_100);
-  if (goal === 'recipe') {
+  if (BATCH_GOALS.includes(goal)) {
     if (item.grams.est < MEAL_LIBRARY_LIMITS.minGrams) return issue('too_little');
   } else if (nutrients.kcal > MAX_ITEM_KCAL) return issue('too_much_energy');
   const { ref, source, name, brand } = food;
-  return { line: { ref, source, name, brand, grams: item.grams, basis: item.basis, implicit: item.implicit ?? false, nutrients }, warnings: itemWarnings(i, food, item.grams, goal) };
+  return { line: { ref, source, name, brand, grams: item.grams, basis: item.basis, implicit: item.implicit ?? false, plate: plateOf(item, goal), nutrients }, warnings: itemWarnings(i, food, item.grams, goal) };
 }
 
 /** la propuesta de un run para su titular según lo que pidió (`goal`), o por qué no vale */
@@ -161,6 +166,7 @@ export function buildMealProposal(userId: number, runId: number, goal: MealEstim
   const used = new Set(items.map((item) => newFoodIndex(item.ref)));
   const missing = [
     ...(goal === 'food' ? (foods.length ? [] : ['foods']) : items.length ? [] : ['items']),
+    ...(goal === 'log' ? items.flatMap((item, i) => (plateOf(item, goal) ? [] : [`items[${i}].plate`])) : []),
     ...(goal === 'recipe' && !name ? ['name'] : []),
     ...(goal === 'recipe' && servings === null ? ['servings'] : []),
   ];
@@ -180,7 +186,7 @@ export function buildMealProposal(userId: number, runId: number, goal: MealEstim
   const weighed = kept.map(({ grams, nutrients }) => ({ grams: grams.est, nutrients }));
   if (servings !== null && !per100Schema.safeParse(recipeNutrition(weighed, servings, cookedWeightG).per100).success) return { issues: [{ path: 'cooked_weight_g', code: 'implausible' }] };
   const totals = sumNutrients(kept.map((line) => line.nutrients));
-  const tooDense = goal !== 'recipe' && totals.kcal > PROPOSAL_SANITY.mealKcalWarn;
+  const tooDense = !BATCH_GOALS.includes(goal) && totals.kcal > PROPOSAL_SANITY.mealKcalWarn;
   return {
     proposal: {
       items: kept,

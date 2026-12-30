@@ -1,6 +1,7 @@
 // agentes (j5): clases de run, máquinas vinculadas, estimaciones de comida con su propuesta, y las formas que viajan
 // por /api/agent y /api/meal-estimates. los agentes corren en el runner de cada titular; jevi nunca llama a un proveedor
-import type { FoodRef, FoodSource, MealSlot, MealStatus, Nutrients, UserFoodInput } from './nutrition.js';
+import type { RecipeItemView } from './meal-library.js';
+import type { DayLogResponse, FoodRef, FoodSource, MealSlot, MealStatus, Nutrients, UserFoodInput } from './nutrition.js';
 
 // clases de run (rh_run.kind): ping tras confirmar la máquina, meal por cada estimación, weekly por cada revisión semanal,
 // workout por cada evaluación de un entreno, program por cada programa pedido
@@ -18,10 +19,13 @@ export type MealInputKind = (typeof MEAL_INPUT_KINDS)[number];
 export const MEAL_TEXT_INPUT_KINDS = ['text', 'voice'] as const satisfies readonly MealInputKind[];
 export const MEAL_INPUT_MAX_CHARS = 500;
 
-// para qué se describe: registrarla en el día, o guardar una receta (un plato o una comida que se repite) o unos
-// alimentos para otras veces
-export const MEAL_ESTIMATE_GOALS = ['log', 'recipe', 'food'] as const;
+// para qué se describe: registrarla en el día, guardar una receta (un plato o una comida que se repite) o unos
+// alimentos para otras veces, o añadir ingredientes a la receta que el titular está editando
+export const MEAL_ESTIMATE_GOALS = ['log', 'recipe', 'food', 'ingredients'] as const;
 export type MealEstimateGoal = (typeof MEAL_ESTIMATE_GOALS)[number];
+export const INGREDIENTS_GOAL = 'ingredients' satisfies MealEstimateGoal;
+// sus gramos son de la tanda entera, no de lo que se come
+export const BATCH_GOALS: readonly MealEstimateGoal[] = ['recipe', INGREDIENTS_GOAL];
 
 // de dónde salen los nutrientes de un alimento que no estaba en ninguna base: leídos en su etiqueta, dichos por el
 // titular o estimados por la ia (el alimento propio que se crea queda marcado)
@@ -75,8 +79,19 @@ export interface MealProposalItem {
   basis: MealGramBasis;
   // no se ve ni se dijo (aceite, aliño)
   implicit: boolean;
+  // al registrar: el plato del que es (sin él, una propuesta de antes de los platos)
+  plate?: string | null;
   // calculados en código para grams.est
   nutrients: Nutrients;
+}
+
+/** las líneas por plato, en su orden; uno con una sola línea es ese alimento, sin nombre */
+export function platesOf<T extends { plate?: string | null }>(items: readonly T[]): { name: string | null; items: T[] }[] {
+  const names = [...new Set(items.map((item) => item.plate ?? null))];
+  return names.map((name) => {
+    const lines = items.filter((item) => (item.plate ?? null) === name);
+    return { name: lines.length > 1 ? name : null, items: lines };
+  });
 }
 
 export interface MealProposalWarning {
@@ -149,6 +164,11 @@ export interface MealEstimateConfirm {
   name?: string;
   servings?: number;
   cookedWeightG?: number | null;
+}
+
+// el día en que se pidió y, al añadir a una receta, los ingredientes que se quedó
+export interface MealEstimateConfirmed extends DayLogResponse {
+  ingredients: RecipeItemView[];
 }
 
 // una máquina vinculada tal como la ve la web

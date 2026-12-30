@@ -1,7 +1,7 @@
 // recetas y el texto de una comida: lo que el titular reutiliza para registrar más rápido. una receta es un plato o una
 // comida que repite (entonces, de una ración) y un alimento más (recipe:<id>) que se registra por raciones; sus
 // nutrientes salen en código de la foto de cada ingrediente
-import { GRAMS_PER_100, scaleNutrients, sumNutrients, type FoodHit, type FoodRef, type ItemSource, type MealSlot, type Nutrients } from './nutrition.js';
+import { GRAMS_PER_100, scaleNutrients, sumNutrients, type FoodHit, type FoodRef, type ItemSource, type Nutrients } from './nutrition.js';
 
 export const MEAL_LIBRARY_LIMITS = {
   nameChars: 120,
@@ -33,13 +33,6 @@ export interface RecipeInput {
   // el peso final si se pesó (la cocción pierde o gana agua); sin él, la suma de los ingredientes
   cookedWeightG?: number | null;
   items: RecipeItemInput[];
-}
-
-// lo registrado ese día en ese momento, como receta de una ración
-export interface RecipeFromDay {
-  name: string;
-  localDate: string;
-  slot: MealSlot;
 }
 
 export interface RecipeItemView {

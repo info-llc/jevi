@@ -2,21 +2,15 @@
   // /food/add: un solo campo para buscar un alimento, teclear un código o escribir la comida entera, con el escáner y la
   // foto al lado y describírselo a la ia; debajo, las recetas y lo que se suele tomar en esa comida, a un toque con la cantidad de la
   // última vez. cada alta se queda aquí para seguir, con deshacer. las vistas son estados del historial: atrás vuelve
-  import { onMount, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import { goto, pushState, replaceState } from '$app/navigation';
   import { page } from '$app/state';
   import Camera from '@lucide/svelte/icons/camera';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
-  import ScanBarcode from '@lucide/svelte/icons/scan-barcode';
-  import Search from '@lucide/svelte/icons/search';
   import Sparkles from '@lucide/svelte/icons/sparkles';
   import Undo2 from '@lucide/svelte/icons/undo-2';
-  import Utensils from '@lucide/svelte/icons/utensils';
   import {
-    FOOD_QUERY_MAX_LENGTH,
     GRAMS_PER_100,
-    MEAL_SLOTS,
-    MEAL_TEXT_MAX_CHARS,
     type DayLogResponse,
     type FoodDetail,
     type FoodRef,
@@ -29,40 +23,39 @@
   import { m } from '$lib/paraglide/messages';
   import { getLocale } from '$lib/i18n';
   import { canEstimate } from '$lib/agent';
-  import { api, apiErrorCode, ApiError } from '$lib/api';
-  import { HTTP_BAD_REQUEST, HTTP_TOO_MANY_REQUESTS } from '$lib/constants';
+  import { api, apiErrorCode } from '$lib/api';
+  import { lookupBarcode } from '$lib/barcode';
   import { barcodeIn, readsAsMeal, recentRecipes, type AddView } from '$lib/food-log';
-  import { dayHref, foodErrorText, grams as gramsLabel, integer, kcal, servingsText, SLOT_LABELS, sourceText, today } from '$lib/nutrition';
+  import { dayHref, foodErrorText, grams as gramsLabel, integer, kcal, servingsText, sourceText, today } from '$lib/nutrition';
   import { RECIPES_PATH } from '$lib/paths';
   import { PHOTO_ACCEPT } from '$lib/runner';
   import { fuelLine } from '$lib/today';
-  import BarcodeScanner from '$lib/components/food/BarcodeScanner.svelte';
+  import BarcodePanel from '$lib/components/food/BarcodePanel.svelte';
   import EstimateForm from '$lib/components/food/EstimateForm.svelte';
   import FoodPanel from '$lib/components/food/FoodPanel.svelte';
   import FoodRow from '$lib/components/food/FoodRow.svelte';
+  import FoodSearch from '$lib/components/food/FoodSearch.svelte';
   import MealText from '$lib/components/food/MealText.svelte';
   import NewFood, { type FoodSeed } from '$lib/components/food/NewFood.svelte';
   import QuickAdd from '$lib/components/food/QuickAdd.svelte';
   import RecipeRows from '$lib/components/food/RecipeRows.svelte';
+  import SlotPicker from '$lib/components/food/SlotPicker.svelte';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
 
-  const SEARCH_DEBOUNCE_MS = 200;
   const ADDED_MS = 1500;
   const QUICK_RECIPES = 3;
   const SEPARATOR = ' · ';
   const dayFormat = new Intl.DateTimeFormat(getLocale(), { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 
   let slot = $state(untrack(() => data.slot));
-  let recipes = $state.raw(untrack(() => recentRecipes(data.recipes)));
+  const recipes = $derived(recentRecipes(data.recipes));
   let query = $state('');
   let found = $state.raw<{ query: string; hits: FoodSearchHit[] } | null>(null);
-  let input = $state<HTMLInputElement>();
   let detail = $state.raw<{ food: FoodDetail; last: LoggedAmount | null } | null>(null);
   let seed = $state.raw<FoodSeed>({ name: '', brand: '', ean: '' });
   let photo = $state.raw<File | null>(null);
-  let typedEan = $state('');
   let notice = $state<string | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
@@ -85,27 +78,6 @@
     hit.last
       ? [hit.last.servings ? servingsText(hit.last.servings) : gramsLabel(hit.last.grams), kcal((hit.per100.kcal * hit.last.grams) / GRAMS_PER_100), ...(hit.estimated ? [m.food_estimated()] : [])].join(SEPARATOR)
       : `${kcal(hit.per100.kcal)} ${m.food_per_100()}${SEPARATOR}${sourceText(hit)}`;
-
-  // con ratón o teclado, a escribir directamente; en un móvil el teclado taparía lo reciente
-  onMount(() => void (matchMedia('(pointer: fine)').matches && input?.focus()));
-
-  // la última búsqueda gana: una respuesta lenta de una consulta anterior no pisa la actual
-  let searchSeq = 0;
-  $effect(() => {
-    const [q, meal] = [text.slice(0, FOOD_QUERY_MAX_LENGTH), slot];
-    const seq = ++searchSeq;
-    const timer = setTimeout(
-      () =>
-        api
-          .searchFoods(q, meal)
-          .then(({ results }) => {
-            if (seq === searchSeq) found = { query: q, hits: results };
-          })
-          .catch((err: unknown) => console.error('[food] búsqueda fallida:', err)),
-      q ? SEARCH_DEBOUNCE_MS : 0,
-    );
-    return () => clearTimeout(timer);
-  });
 
   let addedTimer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => () => clearTimeout(addedTimer));
@@ -149,14 +121,6 @@
 
   const log = (items: MealItemInput[]) => task('registro', async () => register(await api.logMeal({ localDate: data.date, slot, items })));
 
-  const saveItems = (name: string, items: MealItemInput[]) =>
-    task('receta', async () => {
-      recipes = [await api.createRecipe({ name, servings: 1, items: items.map((item) => ('ref' in item ? { ref: item.ref, grams: item.grams } : { ...item, grams: null })) }), ...recipes];
-      query = '';
-      notice = m.recipe_saved();
-      toSearch();
-    });
-
   async function repeat(hit: FoodSearchHit, last: LoggedAmount) {
     await log([{ ref: hit.ref, grams: last.grams, basis: last.basis === 'portion' ? 'portion' : 'grams' }]);
     if (error) return;
@@ -192,21 +156,15 @@
   const lookup = (code: string) =>
     task('código de barras', async () => {
       notice = null;
-      try {
-        const result = await api.barcode(code.trim());
-        if (result.status === 'found') {
-          detail = { food: result.food, last: null };
-          open('food');
-        } else if (result.status === 'pending') {
-          notice = m.barcode_pending();
-          toSearch();
-        } else {
-          notice = m.barcode_not_found();
-          create({ name: result.name ?? '', brand: result.brand ?? '', ean: result.ean });
-        }
-      } catch (err) {
-        if (!(err instanceof ApiError) || (err.status !== HTTP_BAD_REQUEST && err.status !== HTTP_TOO_MANY_REQUESTS)) throw err;
-        notice = err.status === HTTP_BAD_REQUEST ? m.barcode_invalid() : m.barcode_rate_limited();
+      const result = await lookupBarcode(code);
+      if ('food' in result) {
+        detail = { food: result.food, last: null };
+        open('food');
+      } else if ('seed' in result) {
+        notice = m.barcode_not_found();
+        create(result.seed);
+      } else {
+        notice = result.notice;
         toSearch();
       }
     });
@@ -217,19 +175,6 @@
       detail = { food: await api.food(ref), last: null };
       open('food');
     });
-
-  function submit(event: SubmitEvent) {
-    event.preventDefault();
-    const code = barcodeIn(text);
-    if (code) void lookup(code);
-    else if (readsAsMeal(text)) open('text');
-    else input?.blur();
-  }
-
-  function submitTyped(event: SubmitEvent) {
-    event.preventDefault();
-    if (typedEan.trim()) void lookup(typedEan);
-  }
 
   function takePhoto(event: Event & { currentTarget: HTMLInputElement }) {
     photo = event.currentTarget.files?.[0] ?? null;
@@ -252,47 +197,32 @@
   </div>
 </header>
 
-<div class="chips" role="group" aria-label={m.food_add_to()}>
-  {#each MEAL_SLOTS as value (value)}
-    <button type="button" class="chip" aria-pressed={slot === value} onclick={() => (slot = value)}>{SLOT_LABELS[value]()}</button>
-  {/each}
-</div>
+<SlotPicker bind:slot />
 
 {#if view === 'search'}
-  <form class="search" role="search" onsubmit={submit}>
-    <span class="field">
-      <Search size={18} aria-hidden="true" />
-      <input
-        type="search"
-        enterkeyhint="search"
-        autocomplete="off"
-        maxlength={MEAL_TEXT_MAX_CHARS}
-        placeholder={m.food_search_placeholder()}
-        aria-label={m.food_search_label()}
-        bind:this={input}
-        bind:value={query}
-      />
-    </span>
-    <button type="button" class="button secondary icon" aria-label={m.barcode_scan()} onclick={() => open('scan')}><ScanBarcode size={22} aria-hidden="true" /></button>
-    {#if agent?.ready}
-      <label class="button secondary icon">
-        <Camera size={22} aria-hidden="true" /><span class="visually-hidden">{m.estimate_from_photo()}</span>
-        <input class="visually-hidden" type="file" accept={PHOTO_ACCEPT} capture="environment" onchange={takePhoto} />
-      </label>
-    {:else if agent}
-      <button type="button" class="button secondary icon" aria-label={m.estimate_from_photo()} onclick={() => open('estimate')}><Camera size={22} aria-hidden="true" /></button>
-    {/if}
-  </form>
-
-  {#if ean}
-    <button type="button" class="suggestion" disabled={busy} onclick={() => lookup(ean)}><ScanBarcode size={20} aria-hidden="true" /><span>{m.barcode_lookup_code({ ean })}</span></button>
-  {:else if found && readsAsMeal(found.query)}
-    <button type="button" class="suggestion" onclick={() => open('text')}><Utensils size={20} aria-hidden="true" /><span><strong>{m.meal_text_read_as()}</strong><span class="muted small">{text}</span></span></button>
-  {/if}
-
-  {#if agent?.ready && !ean}
-    <button type="button" class="suggestion" onclick={() => open('estimate')}><Sparkles size={20} aria-hidden="true" /><strong>{m.estimate_title()}</strong></button>
-  {/if}
+  <FoodSearch
+    bind:query
+    bind:found
+    {slot}
+    {busy}
+    focus
+    readAs={m.meal_text_read_as()}
+    onLookup={lookup}
+    onScan={() => open('scan')}
+    onText={() => open('text')}
+    onDescribe={agent?.ready ? () => open('estimate') : undefined}
+  >
+    {#snippet actions()}
+      {#if agent?.ready}
+        <label class="button secondary icon">
+          <Camera size={22} aria-hidden="true" /><span class="visually-hidden">{m.estimate_from_photo()}</span>
+          <input class="visually-hidden" type="file" accept={PHOTO_ACCEPT} capture="environment" onchange={takePhoto} />
+        </label>
+      {:else if agent}
+        <button type="button" class="button secondary icon" aria-label={m.estimate_from_photo()} onclick={() => open('estimate')}><Camera size={22} aria-hidden="true" /></button>
+      {/if}
+    {/snippet}
+  </FoodSearch>
 
   {#if quick.length || found?.hits.length}
     <div class="dashboard">
@@ -342,20 +272,13 @@
     {/key}
   </section>
 {:else if view === 'text'}
-  <MealText {text} {busy} run={task} onLog={log} onSave={saveItems}>
+  <MealText {text} {busy} run={task} title={m.meal_text_title()} onAdd={(lines) => log(lines.map(({ food, ...line }) => ({ ref: food.ref, ...line })))}>
     {#if agent?.ready}<button type="button" class="button secondary" onclick={() => open('estimate')}><Sparkles size={18} aria-hidden="true" />{m.estimate_title()}</button>{/if}
   </MealText>
 {:else if view === 'estimate'}
   <EstimateForm date={data.date} {slot} goal={data.goal ?? 'log'} {text} bind:photo ready={!!agent?.ready} onRequested={() => goto(dayHref(data.date))} />
 {:else if view === 'scan'}
-  <section class="card">
-    <h2>{m.barcode_scan()}</h2>
-    <BarcodeScanner onDetect={lookup} />
-    <form class="typed" onsubmit={submitTyped}>
-      <input type="text" inputmode="numeric" autocomplete="off" placeholder={m.barcode_typed()} aria-label={m.barcode_typed()} bind:value={typedEan} />
-      <button class="button secondary" type="submit" disabled={busy}>{m.barcode_lookup()}</button>
-    </form>
-  </section>
+  <BarcodePanel {busy} onLookup={lookup} />
 {:else if view === 'recipes'}
   <section class="card list">
     <h2>{m.recipes_title()}</h2>
@@ -388,56 +311,6 @@
   }
   header p::first-letter {
     text-transform: uppercase;
-  }
-  .search,
-  .typed {
-    display: flex;
-    gap: var(--sp-2);
-  }
-  .typed .button {
-    white-space: nowrap;
-  }
-  .field {
-    position: relative;
-    flex: 1;
-    min-width: 0;
-  }
-  .field :global(svg) {
-    position: absolute;
-    inset-block: 0;
-    inset-inline-start: var(--sp-3);
-    margin-block: auto;
-    color: var(--muted);
-  }
-  .search .field input {
-    padding-inline-start: calc(var(--sp-3) * 2 + 18px);
-    background: var(--surface);
-  }
-  .suggestion {
-    display: flex;
-    align-items: center;
-    gap: var(--sp-3);
-    padding: var(--sp-3) var(--sp-4);
-    border: 1px solid var(--accent);
-    border-radius: var(--radius-lg);
-    background: color-mix(in srgb, var(--accent) 10%, transparent);
-    color: var(--text);
-    font: inherit;
-    text-align: start;
-    cursor: pointer;
-  }
-  .suggestion :global(svg) {
-    flex: none;
-    color: var(--accent);
-  }
-  .suggestion > span {
-    display: grid;
-    min-width: 0;
-  }
-  .suggestion span span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .list {
     gap: var(--sp-2);

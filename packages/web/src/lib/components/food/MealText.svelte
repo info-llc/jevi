@@ -1,28 +1,34 @@
 <script lang="ts">
-  // una comida en una frase («200 g de arroz, 2 huevos y un yogur»): la api la parte sin ia en líneas con sus
-  // candidatas y gramos; cada línea se corrige (alimento, gramos o quitarla) y nada se registra (o se guarda para otras
-  // veces) hasta confirmar
+  // varios alimentos en una frase («200 g de arroz, 2 huevos y un yogur»): la api la parte sin ia en líneas con sus
+  // candidatas y gramos; cada línea se corrige (alimento, gramos o quitarla) y nada se añade (al día o a una receta) hasta
+  // confirmar
   import { onMount, untrack, type Snippet } from 'svelte';
   import X from '@lucide/svelte/icons/x';
-  import { GRAMS_PER_100, MEAL_LIBRARY_LIMITS, MEAL_TEXT_MAX_CHARS, type MealItemInput, type MealTextLine, type MealTextOption } from '@jevi/contracts';
+  import { GRAMS_PER_100, MEAL_TEXT_MAX_CHARS, type FoodHit, type MealTextLine, type MealTextOption } from '@jevi/contracts';
   import { m } from '$lib/paraglide/messages';
   import { api } from '$lib/api';
   import { integer, kcal, parseAmount, SOURCE_LABELS } from '$lib/nutrition';
+
+  export interface ReadFood {
+    food: FoodHit;
+    grams: number;
+    basis: MealTextOption['basis'];
+  }
 
   let {
     text: initial,
     busy,
     run,
-    onLog,
-    onSave,
+    title,
+    onAdd,
     children,
   }: {
     // lo tecleado en la búsqueda: se lee al abrir
     text: string;
     busy: boolean;
     run: (what: string, task: () => Promise<void>) => Promise<void>;
-    onLog: (items: MealItemInput[]) => void;
-    onSave: (name: string, items: MealItemInput[]) => void;
+    title: string;
+    onAdd: (lines: ReadFood[]) => void;
     children?: Snippet;
   } = $props();
 
@@ -36,8 +42,6 @@
   let text = $state(untrack(() => initial));
   let read = $state<string | null>(null);
   let drafts = $state<Draft[] | null>(null);
-  // el nombre con el que se guarda; null: sin abrir
-  let name = $state<string | null>(null);
 
   const optionOf = (draft: Draft): MealTextOption | null => (draft.pick === null ? null : (draft.line.options[draft.pick] ?? null));
   const gramsOf = (draft: Draft): number | null => {
@@ -75,23 +79,18 @@
 
   const remove = (draft: Draft) => (drafts = drafts?.filter((other) => other.key !== draft.key) ?? null);
 
-  const items = (): MealItemInput[] =>
-    (drafts ?? []).map((draft): MealItemInput => {
+  const items = (): ReadFood[] =>
+    (drafts ?? []).map((draft): ReadFood => {
       const option = optionOf(draft)!;
       const grams = gramsOf(draft)!;
-      return { ref: option.food.ref, grams, basis: grams === option.grams ? option.basis : 'grams' };
+      return { food: option.food, grams, basis: grams === option.grams ? option.basis : 'grams' };
     });
-
-  function save(event: SubmitEvent) {
-    event.preventDefault();
-    if (ready && name?.trim()) onSave(name.trim(), items());
-  }
 </script>
 
 <section class="card">
-  <h2>{m.meal_text_title()}</h2>
+  <h2>{title}</h2>
   <form onsubmit={submit}>
-    <textarea rows="2" maxlength={MEAL_TEXT_MAX_CHARS} aria-label={m.meal_text_title()} bind:value={text}></textarea>
+    <textarea rows="2" maxlength={MEAL_TEXT_MAX_CHARS} aria-label={title} bind:value={text}></textarea>
     <button class="button secondary" type="submit" disabled={busy || !text.trim() || text === read}>{m.meal_text_read()}</button>
   </form>
 
@@ -121,21 +120,11 @@
         </li>
       {/each}
     </ul>
-    <button type="button" class="button" disabled={busy || !ready} onclick={() => onLog(items())}>{m.meal_text_log()} · {integer(total)} kcal</button>
+    <button type="button" class="button" disabled={busy || !ready} onclick={() => onAdd(items())}>{m.meal_text_log()} · {integer(total)} kcal</button>
   {:else if drafts}
     <p class="muted">{m.meal_text_empty()}</p>
   {/if}
   {@render children?.()}
-  {#if drafts?.length}
-    {#if name === null}
-      <button type="button" class="link save" disabled={busy || !ready} onclick={() => (name = '')}>{m.recipe_save()}</button>
-    {:else}
-      <form class="save" onsubmit={save}>
-        <input type="text" required maxlength={MEAL_LIBRARY_LIMITS.nameChars} aria-label={m.field_name()} placeholder={m.recipe_name_placeholder()} bind:value={name} />
-        <button class="button secondary" type="submit" disabled={busy || !ready}>{m.action_save()}</button>
-      </form>
-    {/if}
-  {/if}
 </section>
 
 <style>
@@ -154,13 +143,6 @@
   li + li {
     padding-top: var(--sp-4);
     border-top: 1px solid var(--rule);
-  }
-  /* el mismo alto que el formulario que abre */
-  .save {
-    min-height: var(--touch);
-  }
-  form.save {
-    grid-template-columns: 1fr auto;
   }
   .line,
   .fields,

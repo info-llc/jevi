@@ -1,10 +1,10 @@
 <script lang="ts">
-  // las estimaciones de ia de un día sin cerrar: la que espera a su ordenador (el día se recarga solo mientras), la
+  // las estimaciones de ia sin cerrar de un día o de la receta que se edita: la que espera a su ordenador (se recargan solas mientras), la
   // propuesta para revisar y registrar o guardar, y la que caducó. nada cuenta hasta confirmarla. en solo lectura (el escaparate)
   // solo se ven
   import { invalidate } from '$app/navigation';
   import Sparkles from '@lucide/svelte/icons/sparkles';
-  import type { AgentError, MealEstimateConfirm, MealEstimateView } from '@jevi/contracts';
+  import type { AgentError, MealEstimateConfirm, MealEstimateView, RecipeItemView } from '@jevi/contracts';
   import { m } from '$lib/paraglide/messages';
   import { api, apiErrorCode } from '$lib/api';
   import { AGENT_ERROR_TEXT, AGENT_POLL_MS, GOAL_TEXT } from '$lib/agent';
@@ -12,7 +12,7 @@
   import { DAY_DEPENDENCY } from '$lib/paths';
   import ProposalCard from './ProposalCard.svelte';
 
-  let { estimates, readonly, onSaved }: { estimates: MealEstimateView[]; readonly: boolean; onSaved: () => void } = $props();
+  let { estimates, readonly, onSaved }: { estimates: MealEstimateView[]; readonly: boolean; onSaved: (ingredients: RecipeItemView[]) => void } = $props();
 
   const SEPARATOR = ' · ';
 
@@ -43,8 +43,8 @@
 
   const confirm = (estimate: MealEstimateView, body: MealEstimateConfirm) =>
     run('confirmación', async () => {
-      await api.confirmMealEstimate(estimate.id, body);
-      if (estimate.goal !== 'log') onSaved();
+      const { ingredients } = await api.confirmMealEstimate(estimate.id, body);
+      if (estimate.goal !== 'log') onSaved(ingredients);
     });
 </script>
 
